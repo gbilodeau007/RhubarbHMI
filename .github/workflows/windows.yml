@@ -99,6 +99,27 @@ jobs:
           } }
           "$marked highlighted points"
           if ($marked -lt 50) { throw 'The window is empty (see 1-started.png)' }
+          # This screen is smaller than the window Studio wants: it must fit all the same,
+          # maximized and also after that. (Windows counts 8 invisible points around a window.)
+          Add-Type -Namespace Win -Name Api -MemberDefinition @'
+            [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+            [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+          '@
+          function Assert-Fits($name) {
+            $r = New-Object Win.Api+Rect
+            [Win.Api]::GetWindowRect((Studio).MainWindowHandle, [ref]$r) | Out-Null
+            $a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+            "${name}: $($r.Left),$($r.Top) to $($r.Right),$($r.Bottom); free: $a"
+            if ($r.Left -lt $a.Left - 8 -or $r.Top -lt $a.Top - 8 -or $r.Right -gt $a.Right + 8 -or $r.Bottom -gt $a.Bottom + 8) { throw "The window does not fit: $name" }
+          }
+          Assert-Fits 'as opened'
+          if (-not [Win.Api]::IsZoomed((Studio).MainWindowHandle)) { throw 'It is not maximized' }
+          [Win.Api]::ShowWindow((Studio).MainWindowHandle, 9) | Out-Null
+          Start-Sleep 2
+          Shot '1b-restored' | Out-Null
+          Assert-Fits 'restored'
           (Studio).CloseMainWindow() | Out-Null
           Wait-End
 
