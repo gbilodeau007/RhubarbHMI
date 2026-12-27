@@ -117,12 +117,9 @@ jobs:
           Shot '2-project' | Out-Null
 
           # With a change that is not saved, closing asks
-          $shell = New-Object -ComObject WScript.Shell
-          $shell.AppActivate((Studio).Id) | Out-Null
-          Start-Sleep 1
-          $shell.SendKeys('^a')
-          Start-Sleep 1
-          $shell.SendKeys('{DEL}')
+          To-Front
+          Send-Keys '^a'
+          Send-Keys '{DEL}'
           Wait-Title "$([char]0x25CF) *(CI_first.hmiproj) - RhubarbHMI Studio"
           (Studio).CloseMainWindow() | Out-Null
           Start-Sleep 4

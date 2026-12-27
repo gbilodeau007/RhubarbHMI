@@ -5,7 +5,7 @@
 //! one go stays together, or it would trail behind on a computer that draws slowly.
 //! It works on the raw input, before egui moves the focus with Tab.
 
-use egui::{Context, Event, Plugin, RawInput, Ui};
+use egui::{Context, Event, Key, Plugin, RawInput, Ui};
 
 /// More than this can't be typing; then nothing waits any longer.
 const MOST: usize = 200;
@@ -13,6 +13,7 @@ const MOST: usize = 200;
 #[derive(Default)]
 pub struct OneKeyAtATime {
     later: Vec<Event>,
+    down: Vec<Key>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -72,12 +73,32 @@ fn split(events: Vec<Event>) -> (Vec<Event>, Vec<Event>) {
     (now, later)
 }
 
+/// Marks the repeats of keys that are held down. The window system's part of egui leaves that to
+/// egui, which does it only after this.
+fn mark_repeats(events: &mut [Event], down: &mut Vec<Key>) {
+    for e in events {
+        match e {
+            Event::Key { key, pressed: true, repeat, .. } => {
+                *repeat = down.contains(key);
+                if !*repeat {
+                    down.push(*key);
+                }
+            }
+            Event::Key { key, .. } => down.retain(|k| k != key),
+            // Whoever has the keyboard now gets the releases
+            Event::WindowFocused(_) => down.clear(),
+            _ => {}
+        }
+    }
+}
+
 impl Plugin for OneKeyAtATime {
     fn debug_name(&self) -> &'static str {
         "one key at a time"
     }
 
     fn input_hook(&mut self, _ctx: &Context, input: &mut RawInput) {
+        mark_repeats(&mut input.events, &mut self.down);
         let mut events = std::mem::take(&mut self.later);
         events.append(&mut input.events);
         if events.len() > MOST {
@@ -97,7 +118,7 @@ impl Plugin for OneKeyAtATime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Key, Modifiers};
+    use egui::Modifiers;
 
     fn key(key: Key, pressed: bool, repeat: bool) -> Event {
         Event::Key { key, physical_key: None, pressed, repeat, modifiers: Modifiers::NONE }
@@ -132,9 +153,17 @@ mod tests {
 
     #[test]
     fn a_key_held_down_does_not_pile_up() {
-        let mut held = vec![key(Key::ArrowLeft, true, true); 5];
-        held[0] = key(Key::ArrowLeft, true, false);
+        // As they come from the window: none is marked
+        let (press, release) = (key(Key::ArrowLeft, true, false), key(Key::ArrowLeft, false, false));
+        let mut down = Vec::new();
+        let mut held = vec![press.clone(); 5];
+        mark_repeats(&mut held, &mut down);
         let (now, later) = split(held);
         assert_eq!((now.len(), later.len()), (5, 0));
+        // Still down in the next pass; then let go and pressed again
+        let mut more = vec![press.clone(), press.clone(), release, press];
+        mark_repeats(&mut more, &mut down);
+        let (now, later) = split(more);
+        assert_eq!((now.len(), later.len()), (3, 1));
     }
 }

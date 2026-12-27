@@ -26,6 +26,27 @@ function Wait-End {
   throw 'It does not close'
 }
 
+# Whose window gets the keys?
+Add-Type -Namespace Keys -Name Api -MemberDefinition @'
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+'@
+function In-Front {
+  $id = [uint32]0
+  [Keys.Api]::GetWindowThreadProcessId([Keys.Api]::GetForegroundWindow(), [ref]$id) | Out-Null
+  (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+}
+function To-Front {
+  $script:shell = New-Object -ComObject WScript.Shell
+  foreach ($n in 1..10) {
+    $shell.AppActivate((Studio).Id) | Out-Null
+    Start-Sleep 1
+    if ((In-Front) -eq 'rhubarbhmi-studio') { "In front after $n s"; return }
+  }
+  Shot 'failed' | Out-Null
+  throw "The window does not come to the front. In front: $(In-Front)"
+}
+
 function Close-Studio {
   (Studio).CloseMainWindow() | Out-Null
   Wait-End
@@ -38,11 +59,14 @@ function Open-Example($example, $name) {
   Start-Process $file
   Wait-Title "*($name.hmiproj) - RhubarbHMI Studio"
   Start-Sleep 4
-  $script:shell = New-Object -ComObject WScript.Shell
-  if (-not $shell.AppActivate((Studio).Id)) { throw 'The window does not come to the front' }
-  Start-Sleep 1
+  To-Front
 }
 
 function Send-Keys($keys, $times = 1) {
-  foreach ($n in 1..$times) { $shell.SendKeys($keys); Start-Sleep -Milliseconds 500 }
+  foreach ($n in 1..$times) {
+    # Otherwise the keys go to another program
+    if ((In-Front) -ne 'rhubarbhmi-studio') { Shot 'failed' | Out-Null; throw "Not Studio but $(In-Front) gets the keys" }
+    $shell.SendKeys($keys)
+    Start-Sleep -Milliseconds 500
+  }
 }
