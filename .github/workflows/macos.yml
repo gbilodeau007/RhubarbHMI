@@ -101,18 +101,10 @@ jobs:
           test -n "$p" || { screencapture -x shots/6-no-preview.png; echo "::error::The preview did not start"; exit 1; }
           result=0
           "$RUNNER_TEMP/venv/bin/python" .github/check-preview.py "http://127.0.0.1:$p/" || result=1
-          sleep 3
-          screencapture -x shots/6-preview-browser.png || true
-          # The Mac's screen has shown this page empty although it was connected. A plain page
-          # tells whether Safari draws anything there; Safari's own picture decides.
-          py="$RUNNER_TEMP/venv/bin/python"
-          "$py" .github/safari-shows.py --look shots/6-preview-browser.png || true
-          echo '<body style="background:#fff"><h1>Plain page</h1><svg width="300" height="200"><rect width="300" height="200" fill="red"/></svg>' > "$RUNNER_TEMP/plain.html"
-          open -a Safari "$RUNNER_TEMP/plain.html"
-          sleep 4
-          screencapture -x shots/6b-plain-page.png || true
-          sudo safaridriver --enable
-          "$py" .github/safari-shows.py "http://127.0.0.1:$p/" shots/6c-preview-safari.png || result=1
+          osascript -e 'quit app "Safari"' || true
+          sudo safaridriver --enable || true
+          swiftc -o "$RUNNER_TEMP/webkit-picture" .github/webkit-picture.swift
+          "$RUNNER_TEMP/venv/bin/python" .github/safari-shows.py "http://127.0.0.1:$p/" shots "$RUNNER_TEMP/webkit-picture" || result=1
           osascript -e 'tell app "RhubarbHMI Studio" to activate'
           sleep 2
           screencapture -x shots/7-preview-studio.png || true
