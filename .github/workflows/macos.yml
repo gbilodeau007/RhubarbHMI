@@ -84,6 +84,7 @@ jobs:
           cat shots/run.log
 
       - name: Open projects from Finder
+        id: open
         run: |
           . .github/macos-tools.sh
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
@@ -102,10 +103,21 @@ jobs:
       - name: Quit with and without unsaved changes
         run: |
           quit() { osascript -e 'with timeout of 5 seconds' -e 'quit app "RhubarbHMI Studio"' -e 'end timeout' || true; sleep 4; }
-          osascript -e 'tell app "RhubarbHMI Studio" to activate' -e 'delay 1' \
-            -e 'tell app "System Events" to keystroke "a" using command down' -e 'delay 1' \
-            -e 'tell app "System Events" to key code 51'
-          sleep 2
+          # The program in front and its window's title, which has a dot while changes are unsaved
+          front() { osascript -e 'tell app "System Events" to tell (first process whose frontmost is true) to get name & ": " & (name of window 1)' 2>&1 || true; }
+          changed=0
+          for try in 1 2 3; do
+            osascript -e 'tell app "RhubarbHMI Studio" to activate' -e 'delay 2'
+            echo "try $try, before: $(front)"
+            osascript -e 'tell app "System Events" to keystroke "a" using command down' -e 'delay 1' \
+              -e 'tell app "System Events" to key code 51'
+            sleep 2
+            screencapture -x "shots/4-changed-$try.png" || true
+            title=$(front)
+            echo "try $try, after: $title"
+            case "$title" in *●*) changed=1; break ;; esac
+          done
+          test $changed -eq 1 || { echo "::error::The keys of the test changed nothing (says nothing about quitting)"; exit 1; }
           quit
           screencapture -x shots/4-unsaved.png || true
           pgrep -x rhubarbhmi-studio || { echo "::error::It quit without asking about unsaved changes"; exit 1; }
@@ -117,8 +129,10 @@ jobs:
           if pgrep -x rhubarbhmi-studio; then echo "::error::It does not quit"; exit 1; fi
 
       - name: Preview with scripts
+        if: ${{ !cancelled() && steps.open.outcome == 'success' }}
         run: |
           . .github/macos-tools.sh
+          fresh
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet websockets pillow
           cp examples/Scripts_and_animations.hmiproj "$RUNNER_TEMP/CI_scripts.hmiproj"
@@ -153,8 +167,10 @@ jobs:
           if pgrep -x rhubarbhmi-studio || curl -s -m 3 -o /dev/null "http://127.0.0.1:$p/"; then echo "::error::The preview still runs"; exit 1; fi
 
       - name: Download to a panel
+        if: ${{ !cancelled() && steps.open.outcome == 'success' }}
         run: |
           . .github/macos-tools.sh
+          fresh
           # The runtime is the panel. At the Mac's network address it takes Studio for another
           # computer, so it wants the PIN, as a real panel does.
           cargo build --locked -p hmi-runtime

@@ -11,3 +11,8 @@ opened() {
     echo "::error::$1 was not opened"
     return 1
 }
+
+# Ends a Studio that a failed step left open, so that the next step starts afresh
+fresh() {
+    if pkill -x rhubarbhmi-studio; then sleep 3; fi
+}
