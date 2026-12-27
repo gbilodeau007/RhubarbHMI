@@ -10,8 +10,8 @@
 # browser is only installed.
 #
 # With "kiosk" (64 bit only): after installing, the image starts from power-on in a whole
-# virtual computer, twice, and the kiosk must come up by itself, on an upright screen. That
-# computer isn't a Raspberry Pi either: it needs Debian's kernel instead of the Pi's.
+# virtual computer, twice, and the kiosk must come up by itself, on an upright screen, and react
+# to touch. That computer isn't a Raspberry Pi either: it needs Debian's kernel instead of the Pi's.
 set -eu
 img=$1 installer=$2 shots=$3 mode=${4:-installer}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -92,10 +92,10 @@ ask() {
     curl -fsS --retry 20 --retry-delay 1 --retry-all-errors -m 5 "http://$ip:$port/device.json" |
         python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"
 }
-# download PIN: as Studio does; prints the answer
+# download PIN [EXAMPLE]: as Studio does; prints the answer
 download() {
     PIN=$1 python3 -c 'import json, os, sys
-print(json.dumps({"pin": os.environ["PIN"], "project": json.load(open(sys.argv[1]))}))' "$examples/Scripts_and_animations.hmiproj" |
+print(json.dumps({"pin": os.environ["PIN"], "project": json.load(open(sys.argv[1]))}))' "$examples/${2:-Scripts_and_animations}.hmiproj" |
         curl -sS -m 20 -H 'X-RhubarbHMI: 1' -H 'Content-Type: application/json' --data-binary @- "http://$ip:$port/download"
 }
 runs() {
@@ -107,9 +107,20 @@ runs() {
 # Without the system's own start, the runtime is started by hand, as its service would
 by_hand() {
     [ $boots = 0 ] || return 0
-    nspawn --pipe runuser -u rhubarbhmi -- /usr/bin/rhubarbhmi-runtime --data /var/lib/rhubarbhmi --port $port \
-        > "$shots/runtime.log" 2>&1 &
+    # Not the function nspawn: then only a shell around the container would be stopped
+    systemd-nspawn -q -D "$root" --resolv-conf=replace-host --pipe \
+        runuser -u rhubarbhmi -- /usr/bin/rhubarbhmi-runtime --data /var/lib/rhubarbhmi --port $port \
+        >> "$shots/runtime.log" 2>&1 < /dev/null &
     background=$!
+}
+# Stops it, and waits until the container has let go of the system
+stop_by_hand() {
+    [ $boots = 0 ] || return 0
+    kill $background
+    wait $background || true
+    background=""
+    for _ in $(seq 20); do nspawn --pipe true 2>/dev/null && return 0; sleep 1; done
+    fail "The container does not end"
 }
 
 if [ $boots = 1 ]; then
@@ -200,8 +211,12 @@ if [ "$mode" = kiosk ]; then
     power_cut
     power_on "$img" /tmp/pi-kernel /tmp/pi-initrd "$shots/start-2.log"
     shows 2
-    power_cut
     echo "PASS the kiosk starts by itself"
+    step "Touch"
+    right=$(download "$pin" Simulator_demo)
+    [ "$right" = '{"error":null}' ] || fail "The download failed: $right"
+    python3 "$here/touch.py" "$qmp" "$shots" || fail "Touch does not work (see the pictures)"
+    power_cut
     exit 0
 fi
 
@@ -236,12 +251,12 @@ if [ $boots = 1 ]; then
 fi
 
 step "Update"
-if [ $boots = 0 ]; then kill $background; wait $background || true; fi
+stop_by_hand
 pi 'sh /root/installer.run' > "$shots/update.log" 2>&1 < /dev/null || { tail -40 "$shots/update.log"; fail "The update failed"; }
 if grep -q 'No PIN is set yet' "$shots/update.log"; then fail "The update lost the PIN"; fi
 by_hand
 runs "after an update"
-if [ $boots = 0 ]; then kill $background; wait $background || true; background=""; fi
+stop_by_hand
 
 step "Remove"
 pi 'sh /root/installer.run --uninstall' > "$shots/remove.log" 2>&1 < /dev/null || { tail -40 "$shots/remove.log"; fail "Removing failed"; }
