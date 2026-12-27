@@ -1,6 +1,7 @@
 # Builds Studio's macOS app and disk image on a GitHub Mac, then installs it from the disk
-# image and tries it. Run it from the Actions tab ("Run workflow"); the .dmg and the
-# screenshots are kept as the run's artifact. It doesn't change any release.
+# image and tries it, on a Mac with Apple Silicon and on one with an Intel processor: the app
+# has a half for each. Run it from the Actions tab ("Run workflow"); the .dmg and the
+# screenshots are kept as the run's artifacts. It doesn't change any release.
 name: macOS installer
 
 on:
@@ -10,23 +11,59 @@ permissions:
   contents: read
 
 jobs:
-  macos:
+  build:
     runs-on: macos-latest
     timeout-minutes: 60
-    env:
-      APP: /Applications/RhubarbHMI Studio.app
     steps:
       - uses: actions/checkout@v4
 
       - name: Build the app and the disk image
         run: sh packaging/build-installer-macos.sh
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: target/installer/*.dmg
+          if-no-files-found: error
+
+  try:
+    needs: build
+    strategy:
+      # The result of one Mac says nothing about the other
+      fail-fast: false
+      matrix:
+        include:
+          - mac: apple-silicon
+            os: macos-latest
+            arch: arm64
+          - mac: intel
+            os: macos-15-intel
+            arch: x86_64
+    name: try (${{ matrix.mac }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      APP: /Applications/RhubarbHMI Studio.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-installer
+          path: installer
+
+      - name: Which Mac this is
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string
+          system_profiler SPDisplaysDataType || true
+          test "$(uname -m)" = ${{ matrix.arch }}
+
       - name: Tests of the project format and the runtime (the preview runs it)
         run: cargo test --locked -p hmi-core -p hmi-runtime
 
       - name: Install from the disk image
         run: |
-          hdiutil attach -nobrowse -mountpoint /Volumes/rhubarbhmi target/installer/*.dmg
+          hdiutil attach -nobrowse -mountpoint /Volumes/rhubarbhmi installer/*.dmg
           ls -la /Volumes/rhubarbhmi
           cp -R "/Volumes/rhubarbhmi/RhubarbHMI Studio.app" /Applications/
           hdiutil detach /Volumes/rhubarbhmi
@@ -40,26 +77,26 @@ jobs:
           pid=$!
           sleep 15
           screencapture -x shots/1-started.png || true
+          # The half for this processor, not the other one translated
+          vmmap $pid 2>/dev/null | grep -i '^Code Type' || true
           kill -0 $pid || { echo "::error::Studio quit on its own"; cat shots/run.log; exit 1; }
           kill $pid
           cat shots/run.log
 
       - name: Open projects from Finder
         run: |
+          . .github/macos-tools.sh
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
-          recent() { grep -rl "$1" "$HOME/.local/share/rhubarbhmi-studio" || { echo "::error::$1 was not opened"; exit 1; }; }
           cp examples/Trend_and_alarms.hmiproj "$RUNNER_TEMP/CI_first.hmiproj"
           cp examples/Simulator_demo.hmiproj "$RUNNER_TEMP/CI_second.hmiproj"
           # Launched by the file, as a double-click does
           open "$RUNNER_TEMP/CI_first.hmiproj"
-          sleep 15
+          opened CI_first
           screencapture -x shots/2-first.png || true
-          recent CI_first
           # Sent to the Studio that runs
           open "$RUNNER_TEMP/CI_second.hmiproj"
-          sleep 6
+          opened CI_second
           screencapture -x shots/3-second.png || true
-          recent CI_second
           test "$(pgrep -x rhubarbhmi-studio | wc -l)" -eq 1
 
       - name: Quit with and without unsaved changes
@@ -81,12 +118,13 @@ jobs:
 
       - name: Preview with scripts
         run: |
+          . .github/macos-tools.sh
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet websockets pillow
           cp examples/Scripts_and_animations.hmiproj "$RUNNER_TEMP/CI_scripts.hmiproj"
           # As from Finder, so without the shell's PATH: Studio must find Python itself
           open "$RUNNER_TEMP/CI_scripts.hmiproj"
-          sleep 12
+          opened CI_scripts
           key() { osascript -e "tell app \"System Events\" to key code $1"; sleep 2; }
           osascript -e 'tell app "RhubarbHMI Studio" to activate'
           sleep 1
@@ -116,6 +154,7 @@ jobs:
 
       - name: Download to a panel
         run: |
+          . .github/macos-tools.sh
           # The runtime is the panel. At the Mac's network address it takes Studio for another
           # computer, so it wants the PIN, as a real panel does.
           cargo build --locked -p hmi-runtime
@@ -130,7 +169,7 @@ jobs:
           test "$(ask pin)" = True
           cp examples/Simulator_demo.hmiproj "$RUNNER_TEMP/CI_download.hmiproj"
           open "$RUNNER_TEMP/CI_download.hmiproj"
-          sleep 12
+          opened CI_download
           # The keys of the test download_by_keyboard_with_the_pin
           keys() { osascript -e 'tell app "System Events"' -e "repeat $1 times" -e "$2" -e 'delay 0.4' -e 'end repeat' -e 'end tell'; }
           osascript -e 'tell app "RhubarbHMI Studio" to activate'
@@ -161,8 +200,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-installer
-          path: |
-            target/installer/*.dmg
-            shots/
+          name: macos-screenshots-${{ matrix.mac }}
+          path: shots/
           if-no-files-found: warn
