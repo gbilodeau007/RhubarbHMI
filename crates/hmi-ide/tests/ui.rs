@@ -466,3 +466,22 @@ fn a_file_opened_from_outside_asks_about_unsaved_changes() {
     h.run_steps(3);
     assert_eq!(h.state().project.name, "Changed");
 }
+
+/// The macOS workflow does the same with a real keyboard.
+#[test]
+fn scripts_are_allowed_by_keyboard() {
+    let mut h = window("keyboard");
+    let ctx = h.ctx.clone();
+    h.state_mut().request_open(&ctx, DEMO.replace("Simulator_demo", "Scripts_and_animations").into());
+    h.run_steps(3);
+    h.key_press(Key::F5);
+    h.run_steps(3);
+    h.get_by_label("Run this project's scripts?");
+    assert!(h.state().preview.is_none());
+    h.key_press(Key::Tab);
+    h.run_steps(3);
+    h.key_press(Key::Space);
+    h.run_steps(3);
+    assert!(h.state().preview.is_some());
+    h.state_mut().close();
+}

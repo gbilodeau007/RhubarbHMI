@@ -79,6 +79,38 @@ jobs:
           quit
           if pgrep -x rhubarbhmi-studio; then echo "::error::It does not quit"; exit 1; fi
 
+      - name: Preview with scripts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet websockets
+          cp examples/Scripts_and_animations.hmiproj "$RUNNER_TEMP/CI_scripts.hmiproj"
+          # As from Finder, so without the shell's PATH: Studio must find Python itself
+          open "$RUNNER_TEMP/CI_scripts.hmiproj"
+          sleep 12
+          key() { osascript -e "tell app \"System Events\" to key code $1"; sleep 2; }
+          osascript -e 'tell app "RhubarbHMI Studio" to activate'
+          sleep 1
+          key 96  # F5: asks whether to run the scripts
+          screencapture -x shots/5-scripts-question.png || true
+          key 48  # Tab: to "Run them"
+          key 49  # Space
+          pid=$(pgrep -x rhubarbhmi-studio)
+          port() { lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n127\.0\.0\.1://p'; }
+          for _ in $(seq 15); do test -n "$(port)" && break; sleep 1; done
+          p=$(port)
+          test -n "$p" || { screencapture -x shots/6-no-preview.png; echo "::error::The preview did not start"; exit 1; }
+          result=0
+          "$RUNNER_TEMP/venv/bin/python" .github/check-preview.py "http://127.0.0.1:$p/" || result=1
+          screencapture -x shots/6-preview-browser.png || true
+          osascript -e 'tell app "RhubarbHMI Studio" to activate'
+          sleep 2
+          screencapture -x shots/7-preview-studio.png || true
+          test $result -eq 0 || { echo "::error::The preview does not work"; exit 1; }
+          # Quitting ends the preview too
+          osascript -e 'quit app "RhubarbHMI Studio"'
+          sleep 8
+          if pgrep -x rhubarbhmi-studio || curl -s -m 3 -o /dev/null "http://127.0.0.1:$p/"; then echo "::error::The preview still runs"; exit 1; fi
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
