@@ -22,6 +22,14 @@ jobs:
           sudo apt-get install -q -y mingw-w64 nsis
           rustup target add x86_64-pc-windows-gnu
           sh packaging/build-installers.sh windows
+          # The panel of the download test; it is not part of any release
+          cargo build --release --locked -p hmi-runtime --target x86_64-pc-windows-gnu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-panel
+          path: target/x86_64-pc-windows-gnu/release/rhubarbhmi-runtime.exe
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -45,6 +53,10 @@ jobs:
         with:
           name: windows-installer
           path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-test-panel
+          path: panel
 
       - name: Install it
         run: |
@@ -58,33 +70,7 @@ jobs:
 
       - name: Open, change and close it
         run: |
-          mkdir shots | Out-Null
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
-            $g = [System.Drawing.Graphics]::FromImage($i)
-            try { $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $i.Save("$pwd\shots\$name.png") }
-            catch { Write-Warning "No screenshot: $_" }
-            $i
-          }
-          function Studio { Get-Process rhubarbhmi-studio -ErrorAction SilentlyContinue }
-          # Waits for the window with this title. An error dialog has another one.
-          function Wait-Title($like) {
-            foreach ($n in 1..60) {
-              $t = (Studio).MainWindowTitle
-              if ($t -like $like) { return "Window: $t" }
-              Start-Sleep 1
-            }
-            Shot 'failed' | Out-Null
-            throw "No window '$like'. Processes: $((Studio).Count), title: '$t'"
-          }
-          function Wait-End {
-            foreach ($n in 1..15) { if (-not (Studio)) { return }; Start-Sleep 1 }
-            Shot 'failed' | Out-Null
-            throw 'It does not close'
-          }
-
+          . .github/windows-tools.ps1
           # From the Start menu
           Start-Process "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RhubarbHMI Studio.lnk"
           Wait-Title 'New project (not saved) - RhubarbHMI Studio'
@@ -144,6 +130,88 @@ jobs:
           if (-not (Studio)) { throw 'It closed without asking about unsaved changes' }
           Studio | Stop-Process
           Wait-End
+
+      - name: Preview with scripts
+        run: |
+          . .github/windows-tools.ps1
+          python -m pip install --quiet websockets pillow
+          Open-Example Scripts_and_animations CI_scripts
+          Send-Keys '{F5}'  # asks whether to run the scripts
+          Start-Sleep 1
+          Shot '4-scripts-question' | Out-Null
+          Send-Keys '{TAB}'  # to "Run them"
+          Send-Keys ' '
+          foreach ($n in 1..15) {
+            $port = (Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess (Studio).Id -ErrorAction SilentlyContinue).LocalPort
+            if ($port) { break }
+            Start-Sleep 1
+          }
+          if (-not $port) { Shot 'failed' | Out-Null; throw 'The preview did not start' }
+          $url = "http://127.0.0.1:$port/"
+          python .github/check-preview.py $url
+          $works = $LASTEXITCODE -eq 0
+          Shot '5-preview-browser' | Out-Null
+          # A page can be connected and still look empty. Either the browser on the screen shows
+          # the project's screen, or a picture that Edge takes of the page (Studio's own window
+          # has too little of its color to count)
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          $picture = "$pwd\shots\5b-preview-edge.png"
+          $e = Start-Process $edge "--headless", "--user-data-dir=$env:RUNNER_TEMP\edge", "--window-size=1024,700", "--virtual-time-budget=6000", "--screenshot=$picture", $url -PassThru
+          $e.WaitForExit(30000) | Out-Null
+          Start-Sleep 2
+          python .github/pictures-show.py shots/5-preview-browser.png shots/5b-preview-edge.png
+          $visible = $LASTEXITCODE -eq 0
+          $shell.AppActivate((Studio).Id) | Out-Null
+          Start-Sleep 2
+          Shot '6-preview-studio' | Out-Null
+          if (-not $works) { throw 'The preview does not work' }
+          if (-not $visible) { throw 'The preview is empty (see the pictures 5 and 5b)' }
+          # Closing Studio ends the preview too
+          Close-Studio
+          if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { throw 'The preview still runs' }
+
+      - name: Download to a panel
+        run: |
+          . .github/windows-tools.ps1
+          # The runtime is the panel. At the PC's network address it takes Studio for another
+          # computer, so it wants the PIN, as a real panel does.
+          $runtime = (Get-Item panel/rhubarbhmi-runtime.exe).FullName
+          $data = "$env:RUNNER_TEMP\panel"
+          # Otherwise Windows may ask about the firewall, in front of Studio
+          New-NetFirewallRule -DisplayName 'Test panel' -Direction Inbound -Program $runtime -Action Allow | Out-Null
+          $ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+          $pin = "$(Get-Random -Minimum 1000 -Maximum 9999)"
+          $pin | & $runtime --data $data --set-pin
+          $panel = Start-Process $runtime "--data", $data, "--port", "8090" -NoNewWindow -PassThru -RedirectStandardError shots/panel.log
+          Start-Sleep 3
+          function Ask { Invoke-RestMethod "http://${ip}:8090/device.json" -TimeoutSec 5 }
+          if (-not (Ask).pin) { throw 'The panel has no PIN' }
+
+          Open-Example Simulator_demo CI_download
+          # The keys of the test download_by_keyboard_with_the_pin
+          Send-Keys '{TAB}' 6   # to "Download to panel…"
+          Send-Keys ' '
+          Send-Keys '{ESC}'     # no focus
+          Send-Keys '+{TAB}' 4  # back to the address
+          Send-Keys "${ip}:8090"
+          Send-Keys '{TAB}'
+          Send-Keys $pin
+          Send-Keys '{TAB}' 2   # to "Download"
+          Send-Keys ' '
+          Start-Sleep 4
+          Shot '7-download-question' | Out-Null
+          if (Test-Path "$data\project.hmiproj") { throw 'Downloaded without asking' }
+          Send-Keys '{TAB}'     # to "Replace it"
+          Send-Keys ' '
+          foreach ($n in 1..20) { if (Test-Path "$data\project.hmiproj") { break }; Start-Sleep 1 }
+          Start-Sleep 3
+          Shot '8-downloaded' | Out-Null
+          Get-Content shots/panel.log
+          if ((Ask).project -ne 'Simulator demo') { throw 'The panel does not run the project' }
+          & $runtime --data $data --check "$data\project.hmiproj"
+          if ($LASTEXITCODE -ne 0) { throw 'The downloaded project is damaged' }
+          Close-Studio
+          $panel | Stop-Process
 
       - name: Remove it
         run: |
