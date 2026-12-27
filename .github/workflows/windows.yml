@@ -1,0 +1,139 @@
+# Builds Studio's Windows installer on Linux, as packaging/build-installers.sh does for the
+# releases, then installs it on a GitHub Windows PC and tries it. Run it from the Actions tab
+# ("Run workflow"); the installer and the screenshots are kept as the run's artifacts. It
+# doesn't change any release.
+name: Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the installer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y mingw-w64 nsis
+          rustup target add x86_64-pc-windows-gnu
+          sh packaging/build-installers.sh windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            target/installer/*.exe
+            target/installer/*.zip
+          if-no-files-found: error
+
+  try:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DIR: C:\Program Files\RhubarbHMI Studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: installer
+
+      - name: Install it
+        run: |
+          $setup = Get-Item installer/*-setup.exe
+          $p = Start-Process $setup /S -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The setup ended with $($p.ExitCode)" }
+          Get-ChildItem -Recurse $env:DIR | Select-Object FullName, Length
+          $v = (Get-Item "$env:DIR\rhubarbhmi-studio.exe").VersionInfo.ProductVersion
+          if ($setup.Name -notlike "*-$v-*") { throw "The program says version $v" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RhubarbHMI Studio.lnk")) { throw 'No Start menu entry' }
+
+      - name: Open, change and close it
+        run: |
+          mkdir shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+            $g = [System.Drawing.Graphics]::FromImage($i)
+            try { $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $i.Save("$pwd\shots\$name.png") }
+            catch { Write-Warning "No screenshot: $_" }
+            $i
+          }
+          function Studio { Get-Process rhubarbhmi-studio -ErrorAction SilentlyContinue }
+          # Waits for the window with this title. An error dialog has another one.
+          function Wait-Title($like) {
+            foreach ($n in 1..60) {
+              $t = (Studio).MainWindowTitle
+              if ($t -like $like) { return "Window: $t" }
+              Start-Sleep 1
+            }
+            Shot 'failed' | Out-Null
+            throw "No window '$like'. Processes: $((Studio).Count), title: '$t'"
+          }
+          function Wait-End {
+            foreach ($n in 1..15) { if (-not (Studio)) { return }; Start-Sleep 1 }
+            Shot 'failed' | Out-Null
+            throw 'It does not close'
+          }
+
+          # From the Start menu
+          Start-Process "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RhubarbHMI Studio.lnk"
+          Wait-Title 'New project (not saved) - RhubarbHMI Studio'
+          Start-Sleep 5
+          $i = Shot '1-started'
+          # It must have drawn itself: the chosen screen in the tree has egui's highlight color,
+          # light or dark
+          $marked = 0
+          for ($x = 0; $x -lt $i.Width; $x += 2) { for ($y = 0; $y -lt $i.Height; $y += 2) {
+            $c = $i.GetPixel($x, $y)
+            if ("$($c.R),$($c.G),$($c.B)" -in '144,209,255', '0,92,128') { $marked++ }
+          } }
+          "$marked highlighted points"
+          if ($marked -lt 50) { throw 'The window is empty (see 1-started.png)' }
+          (Studio).CloseMainWindow() | Out-Null
+          Wait-End
+
+          # A project, as a double-click in Explorer opens it
+          Copy-Item examples/Trend_and_alarms.hmiproj "$env:RUNNER_TEMP\CI_first.hmiproj"
+          Start-Process "$env:RUNNER_TEMP\CI_first.hmiproj"
+          Wait-Title '*(CI_first.hmiproj) - RhubarbHMI Studio'
+          Start-Sleep 5
+          Shot '2-project' | Out-Null
+
+          # With a change that is not saved, closing asks
+          $shell = New-Object -ComObject WScript.Shell
+          $shell.AppActivate((Studio).Id) | Out-Null
+          Start-Sleep 1
+          $shell.SendKeys('^a')
+          Start-Sleep 1
+          $shell.SendKeys('{DEL}')
+          Wait-Title "$([char]0x25CF) *(CI_first.hmiproj) - RhubarbHMI Studio"
+          (Studio).CloseMainWindow() | Out-Null
+          Start-Sleep 4
+          Shot '3-unsaved' | Out-Null
+          if (-not (Studio)) { throw 'It closed without asking about unsaved changes' }
+          Studio | Stop-Process
+          Wait-End
+
+      - name: Remove it
+        run: |
+          Start-Process "$env:DIR\uninstall.exe" /S -Wait
+          foreach ($n in 1..20) { if (-not (Test-Path $env:DIR)) { break }; Start-Sleep 1 }
+          if (Test-Path $env:DIR) { Get-ChildItem -Recurse $env:DIR; throw 'Files are left' }
+          if (Test-Path 'HKLM:\Software\Classes\RhubarbHMIStudio.Project') { throw 'The file type is left' }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: shots/
+          if-no-files-found: warn
