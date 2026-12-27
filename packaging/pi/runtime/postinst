@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    systemd-sysusers rhubarbhmi.conf
+    # Once: whoever switched it off keeps it off after an update
+    if [ -z "$2" ]; then
+        systemctl enable --quiet rhubarbhmi.service
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if systemctl --quiet is-enabled rhubarbhmi.service; then
+            systemctl restart rhubarbhmi.service
+        fi
+    fi
+fi
+exit 0

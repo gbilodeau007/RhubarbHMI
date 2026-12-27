@@ -1,0 +1,672 @@
+{
+  "format_version": 1,
+  "name": "Simulator demo",
+  "comment": "Runs with pi_opcua_server and its built-in demo tags.",
+  "panel": {
+    "width": 1280,
+    "height": 720
+  },
+  "connections": [
+    {
+      "name": "PLC_1",
+      "url": "opc.tcp://127.0.0.1:4840/",
+      "security": "none",
+      "update_ms": 200
+    }
+  ],
+  "tags": [
+    {
+      "name": "Heartbeat",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Simulation.Heartbeat",
+      "data_type": "Bool",
+      "comment": ""
+    },
+    {
+      "name": "Sine",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Simulation.Sine",
+      "data_type": "Real",
+      "comment": ""
+    },
+    {
+      "name": "Counter",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Simulation.Counter",
+      "data_type": "DInt",
+      "comment": ""
+    },
+    {
+      "name": "Clock",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Simulation.Clock",
+      "data_type": "String",
+      "comment": ""
+    },
+    {
+      "name": "Motor_Start",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Commands.Motor_Start",
+      "data_type": "Bool",
+      "comment": ""
+    },
+    {
+      "name": "Speed_Setpoint",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Commands.Speed_Setpoint",
+      "data_type": "Real",
+      "comment": ""
+    },
+    {
+      "name": "Mode",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Commands.Mode",
+      "data_type": "Int",
+      "comment": ""
+    },
+    {
+      "name": "Message",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Commands.Message",
+      "data_type": "String",
+      "comment": ""
+    },
+    {
+      "name": "Motor_Running",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Status.Motor_Running",
+      "data_type": "Bool",
+      "comment": "Follows Motor_Start"
+    },
+    {
+      "name": "Speed_Actual",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Status.Speed_Actual",
+      "data_type": "Real",
+      "comment": ""
+    },
+    {
+      "name": "Jog",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Types.T_Bool",
+      "data_type": "Bool",
+      "comment": "On while the Jog button is down"
+    }
+  ],
+  "start_screen": "Main",
+  "screens": [
+    {
+      "name": "Main",
+      "background": "#e6e8ec",
+      "objects": [
+        {
+          "name": "Header",
+          "type": "Rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 1280,
+          "height": 72,
+          "fill": "#1f2933",
+          "border_width": 0
+        },
+        {
+          "name": "Title",
+          "type": "Text",
+          "x": 24,
+          "y": 0,
+          "width": 700,
+          "height": 72,
+          "text": "Motor",
+          "color": "#ffffff",
+          "font_size": 30,
+          "bold": true
+        },
+        {
+          "name": "Clock",
+          "type": "IoField",
+          "x": 880,
+          "y": 14,
+          "width": 300,
+          "height": 44,
+          "tag": "Clock",
+          "fill": "#323f4b",
+          "color": "#ffffff",
+          "font_size": 20,
+          "align": "center"
+        },
+        {
+          "name": "Heartbeat",
+          "type": "Lamp",
+          "x": 1204,
+          "y": 14,
+          "width": 44,
+          "height": 44,
+          "tag": "Heartbeat"
+        },
+        {
+          "name": "Motor",
+          "type": "Rectangle",
+          "x": 24,
+          "y": 96,
+          "width": 590,
+          "height": 520,
+          "fill": "#ffffff",
+          "border_color": "#cbd2d9",
+          "corner_radius": 8
+        },
+        {
+          "name": "Motor_title",
+          "type": "Text",
+          "x": 44,
+          "y": 106,
+          "width": 550,
+          "height": 36,
+          "text": "Motor 1",
+          "font_size": 22,
+          "bold": true
+        },
+        {
+          "name": "Motor_body",
+          "type": "Circle",
+          "x": 70,
+          "y": 190,
+          "width": 150,
+          "height": 150,
+          "fill": "#e4e7eb",
+          "border_color": "#3e4c59",
+          "border_width": 4
+        },
+        {
+          "name": "Motor_letter",
+          "type": "Text",
+          "x": 70,
+          "y": 190,
+          "width": 150,
+          "height": 150,
+          "text": "M",
+          "font_size": 64,
+          "bold": true,
+          "align": "center"
+        },
+        {
+          "name": "Shaft",
+          "type": "Line",
+          "x": 222,
+          "y": 265,
+          "width": 70,
+          "height": 0,
+          "color": "#3e4c59",
+          "thickness": 12
+        },
+        {
+          "name": "Running",
+          "type": "Lamp",
+          "x": 330,
+          "y": 225,
+          "width": 80,
+          "height": 80,
+          "tag": "Motor_Running"
+        },
+        {
+          "name": "Running_text",
+          "type": "Text",
+          "x": 430,
+          "y": 225,
+          "width": 160,
+          "height": 80,
+          "text": "Running"
+        },
+        {
+          "name": "Start",
+          "type": "Button",
+          "x": 50,
+          "y": 390,
+          "width": 165,
+          "height": 90,
+          "text": "Start",
+          "fill": "#207a3c",
+          "on_click": [
+            {
+              "do": "set_bit",
+              "tag": "Motor_Start"
+            }
+          ]
+        },
+        {
+          "name": "Stop",
+          "type": "Button",
+          "x": 235,
+          "y": 390,
+          "width": 165,
+          "height": 90,
+          "text": "Stop",
+          "fill": "#b42318",
+          "on_press": [
+            {
+              "do": "reset_bit",
+              "tag": "Motor_Start"
+            }
+          ]
+        },
+        {
+          "name": "Jog",
+          "type": "Button",
+          "x": 420,
+          "y": 390,
+          "width": 165,
+          "height": 90,
+          "text": "Jog\n(hold)",
+          "fill": "#8d5b00",
+          "on_press": [
+            {
+              "do": "set_bit",
+              "tag": "Jog"
+            }
+          ],
+          "on_release": [
+            {
+              "do": "reset_bit",
+              "tag": "Jog"
+            }
+          ]
+        },
+        {
+          "name": "Jog_text",
+          "type": "Text",
+          "x": 50,
+          "y": 520,
+          "width": 250,
+          "height": 50,
+          "text": "Jog output"
+        },
+        {
+          "name": "Jog_lamp",
+          "type": "Lamp",
+          "x": 300,
+          "y": 520,
+          "width": 50,
+          "height": 50,
+          "tag": "Jog",
+          "on_color": "#f0b429"
+        },
+        {
+          "name": "Speed",
+          "type": "Rectangle",
+          "x": 638,
+          "y": 96,
+          "width": 618,
+          "height": 520,
+          "fill": "#ffffff",
+          "border_color": "#cbd2d9",
+          "corner_radius": 8
+        },
+        {
+          "name": "Speed_title",
+          "type": "Text",
+          "x": 658,
+          "y": 106,
+          "width": 578,
+          "height": 36,
+          "text": "Speed",
+          "font_size": 22,
+          "bold": true
+        },
+        {
+          "name": "SP_text",
+          "type": "Text",
+          "x": 662,
+          "y": 170,
+          "width": 190,
+          "height": 56,
+          "text": "Setpoint"
+        },
+        {
+          "name": "Speed_Setpoint",
+          "type": "IoField",
+          "x": 852,
+          "y": 170,
+          "width": 190,
+          "height": 56,
+          "tag": "Speed_Setpoint",
+          "mode": "input_output",
+          "unit": "%",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "PV_text",
+          "type": "Text",
+          "x": 662,
+          "y": 250,
+          "width": 190,
+          "height": 56,
+          "text": "Actual"
+        },
+        {
+          "name": "Speed_Actual",
+          "type": "IoField",
+          "x": 852,
+          "y": 250,
+          "width": 190,
+          "height": 56,
+          "tag": "Speed_Actual",
+          "unit": "%"
+        },
+        {
+          "name": "Half",
+          "type": "Button",
+          "x": 662,
+          "y": 350,
+          "width": 180,
+          "height": 80,
+          "text": "50 %",
+          "on_click": [
+            {
+              "do": "set_value",
+              "tag": "Speed_Setpoint",
+              "value": "50"
+            }
+          ]
+        },
+        {
+          "name": "Full",
+          "type": "Button",
+          "x": 862,
+          "y": 350,
+          "width": 180,
+          "height": 80,
+          "text": "100 %",
+          "on_click": [
+            {
+              "do": "set_value",
+              "tag": "Speed_Setpoint",
+              "value": "100"
+            }
+          ]
+        },
+        {
+          "name": "Speed_bar",
+          "type": "Bar",
+          "x": 1100,
+          "y": 150,
+          "width": 130,
+          "height": 440,
+          "tag": "Speed_Actual"
+        },
+        {
+          "name": "Nav_Main",
+          "type": "Button",
+          "x": 24,
+          "y": 640,
+          "width": 184,
+          "height": 60,
+          "text": "Motor",
+          "fill": "#0b7fab",
+          "on_click": [
+            {
+              "do": "change_screen",
+              "screen": "Main"
+            }
+          ]
+        },
+        {
+          "name": "Nav_Values",
+          "type": "Button",
+          "x": 224,
+          "y": 640,
+          "width": 184,
+          "height": 60,
+          "text": "Values",
+          "fill": "#52606d",
+          "on_click": [
+            {
+              "do": "change_screen",
+              "screen": "Values"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Values",
+      "background": "#e6e8ec",
+      "objects": [
+        {
+          "name": "Header",
+          "type": "Rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 1280,
+          "height": 72,
+          "fill": "#1f2933",
+          "border_width": 0
+        },
+        {
+          "name": "Title",
+          "type": "Text",
+          "x": 24,
+          "y": 0,
+          "width": 700,
+          "height": 72,
+          "text": "Values",
+          "color": "#ffffff",
+          "font_size": 30,
+          "bold": true
+        },
+        {
+          "name": "Clock",
+          "type": "IoField",
+          "x": 880,
+          "y": 14,
+          "width": 300,
+          "height": 44,
+          "tag": "Clock",
+          "fill": "#323f4b",
+          "color": "#ffffff",
+          "font_size": 20,
+          "align": "center"
+        },
+        {
+          "name": "Heartbeat",
+          "type": "Lamp",
+          "x": 1204,
+          "y": 14,
+          "width": 44,
+          "height": 44,
+          "tag": "Heartbeat"
+        },
+        {
+          "name": "Signals",
+          "type": "Rectangle",
+          "x": 24,
+          "y": 96,
+          "width": 1232,
+          "height": 220,
+          "fill": "#ffffff",
+          "border_color": "#cbd2d9",
+          "corner_radius": 8
+        },
+        {
+          "name": "Signals_title",
+          "type": "Text",
+          "x": 44,
+          "y": 106,
+          "width": 1192,
+          "height": 36,
+          "text": "Signals",
+          "font_size": 22,
+          "bold": true
+        },
+        {
+          "name": "Sine_text",
+          "type": "Text",
+          "x": 50,
+          "y": 160,
+          "width": 120,
+          "height": 50,
+          "text": "Sine"
+        },
+        {
+          "name": "Sine",
+          "type": "IoField",
+          "x": 170,
+          "y": 160,
+          "width": 190,
+          "height": 50,
+          "tag": "Sine",
+          "decimals": 2
+        },
+        {
+          "name": "Sine_bar",
+          "type": "Bar",
+          "x": 400,
+          "y": 155,
+          "width": 820,
+          "height": 80,
+          "tag": "Sine",
+          "min": -100,
+          "max": 100,
+          "direction": "right",
+          "color": "#8d5b00"
+        },
+        {
+          "name": "Counter_text",
+          "type": "Text",
+          "x": 50,
+          "y": 240,
+          "width": 120,
+          "height": 50,
+          "text": "Counter"
+        },
+        {
+          "name": "Counter",
+          "type": "IoField",
+          "x": 170,
+          "y": 240,
+          "width": 190,
+          "height": 50,
+          "tag": "Counter"
+        },
+        {
+          "name": "Entries",
+          "type": "Rectangle",
+          "x": 24,
+          "y": 340,
+          "width": 1232,
+          "height": 276,
+          "fill": "#ffffff",
+          "border_color": "#cbd2d9",
+          "corner_radius": 8
+        },
+        {
+          "name": "Entries_title",
+          "type": "Text",
+          "x": 44,
+          "y": 350,
+          "width": 1192,
+          "height": 36,
+          "text": "Values to enter",
+          "font_size": 22,
+          "bold": true
+        },
+        {
+          "name": "Mode_text",
+          "type": "Text",
+          "x": 50,
+          "y": 400,
+          "width": 170,
+          "height": 56,
+          "text": "Mode (1 to 5)"
+        },
+        {
+          "name": "Mode",
+          "type": "IoField",
+          "x": 240,
+          "y": 400,
+          "width": 160,
+          "height": 56,
+          "tag": "Mode",
+          "mode": "input_output",
+          "min": 1,
+          "max": 5
+        },
+        {
+          "name": "Message_text",
+          "type": "Text",
+          "x": 50,
+          "y": 490,
+          "width": 170,
+          "height": 56,
+          "text": "Message"
+        },
+        {
+          "name": "Message",
+          "type": "IoField",
+          "x": 240,
+          "y": 490,
+          "width": 560,
+          "height": 56,
+          "tag": "Message",
+          "mode": "input_output",
+          "align": "left"
+        },
+        {
+          "name": "Toggle",
+          "type": "Button",
+          "x": 860,
+          "y": 400,
+          "width": 240,
+          "height": 80,
+          "text": "Toggle motor",
+          "on_click": [
+            {
+              "do": "invert_bit",
+              "tag": "Motor_Start"
+            }
+          ]
+        },
+        {
+          "name": "Motor_lamp",
+          "type": "Lamp",
+          "x": 1130,
+          "y": 400,
+          "width": 80,
+          "height": 80,
+          "tag": "Motor_Running"
+        },
+        {
+          "name": "Nav_Main",
+          "type": "Button",
+          "x": 24,
+          "y": 640,
+          "width": 184,
+          "height": 60,
+          "text": "Motor",
+          "fill": "#52606d",
+          "on_click": [
+            {
+              "do": "change_screen",
+              "screen": "Main"
+            }
+          ]
+        },
+        {
+          "name": "Nav_Values",
+          "type": "Button",
+          "x": 224,
+          "y": 640,
+          "width": 184,
+          "height": 60,
+          "text": "Values",
+          "fill": "#0b7fab",
+          "on_click": [
+            {
+              "do": "change_screen",
+              "screen": "Values"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

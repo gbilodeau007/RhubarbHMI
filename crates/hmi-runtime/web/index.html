@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" class="touch">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>RhubarbHMI</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="hmi.css">
+</head>
+<body>
+<svg id="screen" xmlns="http://www.w3.org/2000/svg"></svg>
+<div id="banner" role="status" hidden></div>
+<div id="note" hidden></div>
+<div id="notice" role="alert" hidden></div>
+<button id="login" type="button" hidden></button>
+<div id="offline" hidden>No connection to the HMI runtime</div>
+<dialog id="pad">
+  <div id="pad-title"></div>
+  <input id="pad-value" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="none">
+  <div id="pad-error" role="alert"></div>
+  <div id="pad-keys"></div>
+</dialog>
+<script src="hmi.js"></script>
+</body>
+</html>

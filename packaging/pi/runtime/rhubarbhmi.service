@@ -1,0 +1,39 @@
+[Unit]
+Description=RhubarbHMI runtime
+Documentation=https://github.com/gbilodeau007/RhubarbHMI
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+User=rhubarbhmi
+Group=rhubarbhmi
+# RHUBARBHMI_PORT and RHUBARBHMI_ARGS
+EnvironmentFile=/etc/rhubarbhmi.conf
+ExecStart=/usr/bin/rhubarbhmi-runtime --data /var/lib/rhubarbhmi --port ${RHUBARBHMI_PORT} $RHUBARBHMI_ARGS
+StateDirectory=rhubarbhmi
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+# It releases the buttons that are down and lets scripts finish before it ends.
+TimeoutStopSec=25
+KillMode=mixed
+
+# A downloaded project's scripts run in here: no root, no other files, no devices.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

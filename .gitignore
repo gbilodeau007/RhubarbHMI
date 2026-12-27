@@ -1,0 +1,4 @@
+/target
+*.hmiproj.tmp
+.~lock.*#
+/HMI.odt

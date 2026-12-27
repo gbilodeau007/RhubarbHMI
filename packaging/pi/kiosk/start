@@ -1,0 +1,50 @@
+#!/bin/sh
+# Starts the window manager labwc with nothing but the HMI in it (see "session").
+set -eu
+RUN=/run/rhubarbhmi-kiosk
+export HOME="$RUN" XDG_CONFIG_HOME="$RUN/config" XDG_CACHE_HOME="$RUN/cache" XDG_DATA_HOME="$RUN/data"
+export XDG_SESSION_TYPE=wayland
+mkdir -p "$RUN/labwc"
+
+# The screen the touch belongs to: with it, touches turn with the picture. The Pi's own
+# display first, else the first one that is connected.
+screen=""
+for s in /sys/class/drm/card*-DSI-*/status /sys/class/drm/card*-*/status; do
+    if [ -z "$screen" ] && [ -r "$s" ] && [ "$(cat "$s")" = connected ]; then
+        screen=$(basename "$(dirname "$s")" | sed 's/^card[0-9]*-//')
+    fi
+done
+[ -n "$screen" ] || { echo "No screen is connected yet." >&2; exit 1; }
+
+# With key and mouse bindings of its own, labwc leaves out its usual ones, which open a
+# terminal and a menu. These keys do nothing here: with a keyboard on the panel, they would
+# open other browser windows and files, or change the size.
+keys=""
+for k in C-n C-S-n C-t C-S-t C-w C-S-w C-F4 A-F4 C-l A-d F6 C-k C-e C-o C-s C-p C-S-p C-u C-j C-h C-d C-S-o \
+    C-S-i C-S-j C-S-c F1 F3 F7 F11 F12 C-f C-g C-Tab C-S-Tab A-Home A-Left A-Right A-f A-e F10 C-S-Delete C-S-m \
+    C-S-b C-S-a C-minus C-equal C-plus C-S-plus C-0 C-KP_Add C-KP_Subtract S-Escape \
+    XF86HomePage XF86Search XF86Favorites XF86Back XF86Forward XF86OpenURL XF86New XF86Close; do
+    keys="$keys<keybind key=\"$k\"><action name=\"Execute\" command=\"true\"/></keybind>"
+done
+cat > "$RUN/labwc/rc.xml" <<X
+<?xml version="1.0"?>
+<labwc_config>
+  <keyboard>$keys</keyboard>
+  <mouse><context name="Root"><mousebind button="Side" action="Press"><action name="Execute" command="true"/></mousebind></context></mouse>
+  <touch mapToOutput="$screen" mouseEmulation="no"/>
+</labwc_config>
+X
+# Without a graphics chip, OpenGL is done by the processor, and the kernel shows a picture
+# before it is complete: the screen can stay one change behind. pixman finishes it first.
+gpu=0
+for r in /sys/class/drm/renderD*/device/driver; do
+    case "$(basename "$(readlink -f "$r")")" in
+        virtio*|vgem|vkms|driver) ;;
+        *) gpu=1 ;;
+    esac
+done
+if [ "$gpu" = 0 ]; then
+    export WLR_RENDERER="${WLR_RENDERER:-pixman}"
+fi
+
+exec labwc -C "$RUN/labwc" -s /usr/lib/rhubarbhmi-kiosk/session

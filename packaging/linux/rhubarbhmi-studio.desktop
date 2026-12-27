@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=RhubarbHMI Studio
+GenericName=HMI Editor
+Comment=Touch panel screens for Raspberry Pi and OPC UA PLCs
+Exec=rhubarbhmi-studio %f
+Icon=rhubarbhmi-studio
+Terminal=false
+Categories=Development;IDE;Electronics;
+MimeType=application/x-rhubarbhmi-project;
+Keywords=HMI;SCADA;touch panel;OPC UA;Raspberry Pi;PLC;
+StartupWMClass=rhubarbhmi-studio

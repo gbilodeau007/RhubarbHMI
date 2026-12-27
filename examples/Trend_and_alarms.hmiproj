@@ -1,0 +1,227 @@
+{
+  "format_version": 3,
+  "name": "Gauge, slider, trend and alarms",
+  "comment": "For the PI_OPCUA simulator, or the preview. The speed follows the setpoint while the motor runs.",
+  "connections": [
+    {
+      "name": "PLC_1",
+      "url": "opc.tcp://127.0.0.1:4840/",
+      "security": "none",
+      "update_ms": 200
+    }
+  ],
+  "tags": [
+    {
+      "name": "Sine",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Simulation.Sine",
+      "data_type": "Real",
+      "comment": ""
+    },
+    {
+      "name": "Motor_Start",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Commands.Motor_Start",
+      "data_type": "Bool",
+      "comment": ""
+    },
+    {
+      "name": "Speed_Setpoint",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Commands.Speed_Setpoint",
+      "data_type": "Real",
+      "comment": ""
+    },
+    {
+      "name": "Mode",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Commands.Mode",
+      "data_type": "Int",
+      "comment": ""
+    },
+    {
+      "name": "Motor_Running",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Status.Motor_Running",
+      "data_type": "Bool",
+      "comment": "Follows Motor_Start"
+    },
+    {
+      "name": "Speed_Actual",
+      "connection": "PLC_1",
+      "node": "ns=2;s=Status.Speed_Actual",
+      "data_type": "Real",
+      "comment": ""
+    }
+  ],
+  "start_screen": "Main",
+  "screens": [
+    {
+      "name": "Main",
+      "objects": [
+        {
+          "name": "Title",
+          "x": 20,
+          "y": 14,
+          "width": 300,
+          "height": 40,
+          "type": "Text",
+          "text": "Motor",
+          "font_size": 30,
+          "bold": true
+        },
+        {
+          "name": "Alarms",
+          "x": 1060,
+          "y": 12,
+          "width": 200,
+          "height": 56,
+          "type": "AlarmIndicator",
+          "screen": "Alarms"
+        },
+        {
+          "name": "Speed",
+          "x": 20,
+          "y": 80,
+          "width": 300,
+          "height": 300,
+          "type": "Gauge",
+          "tag": "Speed_Actual",
+          "unit": "%",
+          "zones": [
+            {
+              "from": 60,
+              "to": 80,
+              "color": "#fbb315"
+            },
+            {
+              "from": 80,
+              "to": 100,
+              "color": "#dc3c3d"
+            }
+          ]
+        },
+        {
+          "name": "Motor",
+          "x": 20,
+          "y": 410,
+          "width": 180,
+          "height": 56,
+          "type": "Switch",
+          "tag": "Motor_Start",
+          "on_text": "Motor on",
+          "off_text": "Motor off"
+        },
+        {
+          "name": "Setpoint_text",
+          "x": 20,
+          "y": 500,
+          "width": 300,
+          "height": 40,
+          "type": "Text",
+          "text": "Speed setpoint, %",
+          "font_size": 22
+        },
+        {
+          "name": "Setpoint",
+          "x": 20,
+          "y": 545,
+          "width": 400,
+          "height": 100,
+          "type": "Slider",
+          "tag": "Speed_Setpoint",
+          "step": 1
+        },
+        {
+          "name": "Curves",
+          "x": 440,
+          "y": 80,
+          "width": 820,
+          "height": 565,
+          "type": "Trend",
+          "seconds": 60,
+          "pens": [
+            {
+              "tag": "Speed_Setpoint",
+              "color": "#257de0"
+            },
+            {
+              "tag": "Speed_Actual",
+              "color": "#f47230"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Alarms",
+      "objects": [
+        {
+          "name": "Title",
+          "x": 20,
+          "y": 14,
+          "width": 300,
+          "height": 40,
+          "type": "Text",
+          "text": "Alarms",
+          "font_size": 30,
+          "bold": true
+        },
+        {
+          "name": "List",
+          "x": 20,
+          "y": 80,
+          "width": 1240,
+          "height": 540,
+          "type": "AlarmList"
+        },
+        {
+          "name": "Back",
+          "x": 20,
+          "y": 640,
+          "width": 180,
+          "height": 60,
+          "type": "Button",
+          "text": "Back",
+          "font_size": 22,
+          "on_click": [
+            {
+              "do": "change_screen",
+              "screen": "Main"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "scripts": [],
+  "alarms": [
+    {
+      "name": "Speed_high",
+      "text": "Motor speed too high",
+      "tag": "Speed_Actual",
+      "class": "error",
+      "when": "above",
+      "limit": 80,
+      "deadband": 2
+    },
+    {
+      "name": "Speed_warning",
+      "text": "Motor speed above 60 %",
+      "tag": "Speed_Actual",
+      "class": "warning",
+      "when": "above",
+      "limit": 60,
+      "deadband": 2,
+      "delay_ms": 1000
+    },
+    {
+      "name": "Mode_missing",
+      "text": "No operating mode is selected",
+      "tag": "Mode",
+      "class": "warning",
+      "when": "below",
+      "limit": 1
+    }
+  ]
+}

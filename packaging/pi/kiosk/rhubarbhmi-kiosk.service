@@ -1,0 +1,40 @@
+[Unit]
+Description=RhubarbHMI panel screen
+Documentation=https://github.com/gbilodeau007/RhubarbHMI
+Wants=rhubarbhmi.service
+After=rhubarbhmi.service systemd-user-sessions.service systemd-logind.service plymouth-quit.service
+# A desktop would take the same screen.
+Conflicts=display-manager.service
+After=display-manager.service
+# The graphics driver may be ready later: try until it is.
+StartLimitIntervalSec=0
+
+[Service]
+User=rhubarbhmi-kiosk
+Group=rhubarbhmi-kiosk
+EnvironmentFile=/etc/rhubarbhmi.conf
+EnvironmentFile=/etc/rhubarbhmi-kiosk.conf
+# A login session on terminal 7, which gives access to the screen and the touch. The text
+# login stays on terminal 1 (Ctrl+Alt+F1 on a keyboard).
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+# In memory: it wears no SD card, and a power cut leaves nothing half written.
+RuntimeDirectory=rhubarbhmi-kiosk
+RuntimeDirectoryMode=0700
+ExecStartPre=+/usr/bin/chvt 7
+ExecStart=/usr/lib/rhubarbhmi-kiosk/start
+ExecStopPost=-+/usr/bin/chvt 1
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

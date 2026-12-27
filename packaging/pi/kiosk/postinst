@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    systemd-sysusers rhubarbhmi-kiosk.conf
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl try-restart rhubarbhmi-kiosk.service
+    fi
+    if [ -z "$2" ]; then
+        echo "To show the HMI on this computer's screen: sudo rhubarbhmi kiosk on"
+    fi
+fi
+exit 0

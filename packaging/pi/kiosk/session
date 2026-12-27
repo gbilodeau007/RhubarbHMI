@@ -1,0 +1,52 @@
+#!/bin/sh
+# Runs in labwc: shows the HMI in Chromium. When this ends, the service starts all again.
+set -u
+RUN=/run/rhubarbhmi-kiosk
+URL="http://localhost:${RHUBARBHMI_PORT:-8080}"
+trap 'kill "${LABWC_PID:-$PPID}"' EXIT
+
+# Screens that are higher than wide, by the mode in use
+portrait() {
+    wlr-randr | awk '/^[^ ]/ { out = $1 }
+        /current/ { split($1, size, "x"); if (size[2] + 0 > size[1] + 0) print out }'
+}
+case "${RHUBARBHMI_ROTATE:-auto}" in
+    auto) turn=90; screens=$(portrait) ;;
+    0) turn=normal; screens=$(wlr-randr | awk '/^[^ ]/ { print $1 }') ;;
+    *) turn=$RHUBARBHMI_ROTATE; screens=$(wlr-randr | awk '/^[^ ]/ { print $1 }') ;;
+esac
+for s in $screens; do
+    wlr-randr --output "$s" --transform "$turn"
+done
+
+# Chromium would show an error page if it came first
+until curl -fsS -m 3 -o /dev/null "$URL/device.json" 2>/dev/null; do sleep 0.5; done
+
+chromium=$(command -v chromium || command -v chromium-browser)
+# The host rule keeps the panel on this computer's pages.
+# shellcheck disable=SC2086
+"$chromium" --kiosk --ozone-platform=wayland --user-data-dir="$RUN/chromium" \
+    --no-first-run --no-default-browser-check --noerrdialogs --disable-infobars \
+    --disable-session-crashed-bubble --disable-pinch --overscroll-history-navigation=0 \
+    --disable-translate --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
+    --disable-component-update --disable-background-networking --disable-sync \
+    --password-store=basic --disk-cache-size=10000000 \
+    --host-rules="MAP * ~NOTFOUND , EXCLUDE localhost" \
+    ${RHUBARBHMI_CHROMIUM_ARGS:-} "$URL/" &
+browser=$!
+
+# A page can crash or freeze while Chromium itself goes on. The runtime knows whether the
+# panel's page is there; without it for 30 s (120 s at the start), begin again.
+left=24
+while kill -0 "$browser" 2>/dev/null; do
+    sleep 5
+    case "$(curl -fsS -m 3 "$URL/device.json" 2>/dev/null)" in
+        *'"panel":true'*) left=6 ;;
+        *'"panel":false'*) left=$((left - 1)) ;;
+        # The runtime is not there: the page says so itself, and comes back with it.
+    esac
+    if [ "$left" -le 0 ]; then
+        echo "The panel's page is gone: starting the browser again." >&2
+        break
+    fi
+done

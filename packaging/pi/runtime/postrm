@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+# The downloaded project, the PIN, passwords and certificates go only with "purge"
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/rhubarbhmi
+fi
+exit 0

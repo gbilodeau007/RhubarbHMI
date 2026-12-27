@@ -1,0 +1,128 @@
+#!/bin/sh
+# Sets up RhubarbHMI on this computer.
+#
+#   rhubarbhmi status             is it running, and at which address
+#   rhubarbhmi pin                set the PIN that other computers need
+#   rhubarbhmi password NAME      set the OPC UA password of the connection NAME
+#   rhubarbhmi log                what the runtime and the panel's screen reported
+#   rhubarbhmi restart            restart the runtime
+#   rhubarbhmi kiosk on|off       show the HMI on this computer's screen from power-on
+#   rhubarbhmi rotate 0|90|180|270|auto   turn the picture and the touch with it
+#
+# All but status need sudo.
+set -eu
+
+DATA=/var/lib/rhubarbhmi
+KIOSK=rhubarbhmi-kiosk.service
+KIOSK_CONF=/etc/rhubarbhmi-kiosk.conf
+STATE=/var/lib/rhubarbhmi-kiosk
+OLD_TARGET=$STATE/default-target
+
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; }
+fail() { echo "$*" >&2; exit 1; }
+need_root() { [ "$(id -u)" = 0 ] || fail "This needs root: sudo rhubarbhmi $*"; }
+need_kiosk() { [ -f "/usr/lib/systemd/system/$KIOSK" ] || fail "The kiosk is not installed (package rhubarbhmi-kiosk)."; }
+
+runtime() {
+    # Not from the caller's folder, which the runtime's user may not be allowed to read
+    cd /
+    runuser -u rhubarbhmi -- /usr/bin/rhubarbhmi-runtime --data "$DATA" "$@"
+}
+
+case "${1:-}" in
+status)
+    RHUBARBHMI_PORT=8080
+    . /etc/rhubarbhmi.conf
+    # is-active also says it when it is not, with an exit code
+    echo "Runtime: $(systemctl is-active rhubarbhmi.service || true)"
+    if [ -f "/usr/lib/systemd/system/$KIOSK" ]; then
+        echo "Kiosk:   $(systemctl is-active "$KIOSK" || true), $(systemctl is-enabled "$KIOSK" 2>/dev/null || true) at power-on"
+    fi
+    for a in $(hostname -I 2>/dev/null || true); do
+        case "$a" in
+            fe80:*) ;;
+            *:*) echo "Address: http://[$a]:$RHUBARBHMI_PORT/" ;;
+            *) echo "Address: http://$a:$RHUBARBHMI_PORT/" ;;
+        esac
+    done
+    ;;
+pin)
+    need_root pin
+    runtime --set-pin
+    systemctl restart rhubarbhmi.service
+    echo "The runtime was restarted with it."
+    ;;
+password)
+    [ -n "${2:-}" ] || fail "Which connection? rhubarbhmi password NAME"
+    need_root "password $2"
+    runtime --set-password "$2"
+    systemctl restart rhubarbhmi.service
+    echo "The runtime was restarted with it."
+    ;;
+log)
+    need_root log
+    exec journalctl -u rhubarbhmi.service -u "$KIOSK" -n 200 --no-pager
+    ;;
+restart)
+    need_root restart
+    systemctl restart rhubarbhmi.service
+    ;;
+kiosk)
+    need_kiosk
+    case "${2:-}" in
+    on)
+        need_root "kiosk on"
+        # A desktop would take the screen: boot without it, and remember that for "off"
+        target=$(systemctl get-default)
+        if [ "$target" = graphical.target ] && systemctl --quiet cat display-manager.service >/dev/null 2>&1; then
+            mkdir -p "$STATE"
+            echo "$target" > "$OLD_TARGET"
+            systemctl set-default --quiet multi-user.target
+        fi
+        rm -f "$STATE/off"
+        systemctl enable --quiet "$KIOSK"
+        if systemctl --quiet is-active display-manager.service; then
+            # Starting it now would end the desktop, with everything open on it
+            echo "The kiosk starts instead of the desktop from the next restart: sudo reboot"
+        else
+            systemctl restart "$KIOSK"
+            echo "The kiosk is on, also at every power-on."
+        fi
+        ;;
+    off)
+        need_root "kiosk off"
+        systemctl disable --quiet --now "$KIOSK"
+        # Tells the installer to leave it off at an update
+        mkdir -p "$STATE"
+        touch "$STATE/off"
+        if [ -f "$OLD_TARGET" ]; then
+            # Only if nobody chose another one since
+            if [ "$(systemctl get-default)" = multi-user.target ]; then
+                systemctl set-default --quiet "$(cat "$OLD_TARGET")"
+                echo "The kiosk is off. The desktop is back after a restart: sudo reboot"
+            fi
+            rm -f "$OLD_TARGET"
+        else
+            echo "The kiosk is off."
+        fi
+        ;;
+    *) fail "rhubarbhmi kiosk on, or rhubarbhmi kiosk off" ;;
+    esac
+    ;;
+rotate)
+    need_kiosk
+    case "${2:-}" in
+        0|90|180|270|auto) ;;
+        *) fail "rhubarbhmi rotate 0, 90, 180, 270 or auto" ;;
+    esac
+    need_root "rotate $2"
+    if grep -q '^RHUBARBHMI_ROTATE=' "$KIOSK_CONF" 2>/dev/null; then
+        sed -i "s/^RHUBARBHMI_ROTATE=.*/RHUBARBHMI_ROTATE=$2/" "$KIOSK_CONF"
+    else
+        echo "RHUBARBHMI_ROTATE=$2" >> "$KIOSK_CONF"
+    fi
+    systemctl try-restart "$KIOSK"
+    ;;
+-h|--help|help) usage ;;
+*) usage >&2; exit 2 ;;
+esac

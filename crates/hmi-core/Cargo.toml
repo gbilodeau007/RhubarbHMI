@@ -1,0 +1,11 @@
+[package]
+name = "hmi-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "RhubarbHMI: the project format shared by the IDE and the runtime"
+
+[dependencies]
+pi_opcua = { git = "https://github.com/gbilodeau007/pi_opcua", tag = "v0.2.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

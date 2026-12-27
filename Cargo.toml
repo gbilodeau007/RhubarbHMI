@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/hmi-core", "crates/hmi-runtime", "crates/hmi-ide"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4
+
+# Without debug info for the libraries, which takes gigabytes
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

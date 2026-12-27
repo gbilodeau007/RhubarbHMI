@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$(dpkg --print-architecture)" = armhf ] && [ "$(uname -m)" = armv6l ]; then
+    echo "RhubarbHMI needs a Raspberry Pi 2 or newer; the Pi 1 and the first Pi Zero can't run it." >&2
+    exit 1
+fi
+exit 0
