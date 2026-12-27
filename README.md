@@ -252,8 +252,23 @@ sudo apt install mingw-w64 nsis
 | `rhubarbhmi-studio_<version>_amd64.deb` | Studio on Debian 13, Ubuntu 24.04, Mint 22 or newer |
 | `rhubarbhmi-studio-<version>-windows-x86_64-setup.exe` | Studio on 64-bit Windows 10 or 11 |
 | `rhubarbhmi-studio-<version>-windows-x86_64.zip` | The same without installing |
+| `rhubarbhmi-studio-<version>-macos-universal.dmg` | Studio on a Mac (Apple Silicon or Intel, macOS 11 or later); built separately, see below |
 
 The Windows files are not signed, so Windows warns before it starts them.
+
+### Studio on a Mac
+
+Open the disk image and drag **RhubarbHMI Studio** onto **Applications**. The app is not signed with an Apple Developer ID,
+so macOS blocks it the first time: open it once, then choose **Open Anyway** in **System Settings › Privacy & Security**.
+macOS 15 or later also asks whether it may find devices on your local network; without that it reaches neither the panel
+nor the PLC.
+
+Shortcuts use ⌘ in place of Ctrl. The preview is F5 (fn+F5 on most Mac keyboards) or the toolbar's button. Scripts need
+Python 3, from python.org or Homebrew for example.
+
+The disk image can only be built on a Mac, with `packaging/build-installer-macos.sh`. Without one, run the **macOS
+installer** workflow (`.github/workflows/macos.yml`) from the Actions tab on GitHub: it builds the disk image, installs and
+tries it, and keeps it with screenshots as the run's artifact.
 
 ## Parts
 

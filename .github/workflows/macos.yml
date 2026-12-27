@@ -1,0 +1,89 @@
+# Builds Studio's macOS app and disk image on a GitHub Mac, then installs it from the disk
+# image and tries it. Run it from the Actions tab ("Run workflow"); the .dmg and the
+# screenshots are kept as the run's artifact. It doesn't change any release.
+name: macOS installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APP: /Applications/RhubarbHMI Studio.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the app and the disk image
+        run: sh packaging/build-installer-macos.sh
+
+      - name: Tests of the project format and the runtime (the preview runs it)
+        run: cargo test --locked -p hmi-core -p hmi-runtime
+
+      - name: Install from the disk image
+        run: |
+          hdiutil attach -nobrowse -mountpoint /Volumes/rhubarbhmi target/installer/*.dmg
+          ls -la /Volumes/rhubarbhmi
+          cp -R "/Volumes/rhubarbhmi/RhubarbHMI Studio.app" /Applications/
+          hdiutil detach /Volumes/rhubarbhmi
+          codesign --verify --strict --verbose=2 "$APP"
+          test "$(lipo -archs "$APP/Contents/MacOS/rhubarbhmi-studio" | wc -w)" -eq 2
+
+      - name: Start it
+        run: |
+          mkdir -p shots
+          "$APP/Contents/MacOS/rhubarbhmi-studio" > shots/run.log 2>&1 &
+          pid=$!
+          sleep 15
+          screencapture -x shots/1-started.png || true
+          kill -0 $pid || { echo "::error::Studio quit on its own"; cat shots/run.log; exit 1; }
+          kill $pid
+          cat shots/run.log
+
+      - name: Open projects from Finder
+        run: |
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
+          recent() { grep -rl "$1" "$HOME/.local/share/rhubarbhmi-studio" || { echo "::error::$1 was not opened"; exit 1; }; }
+          cp examples/Trend_and_alarms.hmiproj "$RUNNER_TEMP/CI_first.hmiproj"
+          cp examples/Simulator_demo.hmiproj "$RUNNER_TEMP/CI_second.hmiproj"
+          # Launched by the file, as a double-click does
+          open "$RUNNER_TEMP/CI_first.hmiproj"
+          sleep 15
+          screencapture -x shots/2-first.png || true
+          recent CI_first
+          # Sent to the Studio that runs
+          open "$RUNNER_TEMP/CI_second.hmiproj"
+          sleep 6
+          screencapture -x shots/3-second.png || true
+          recent CI_second
+          test "$(pgrep -x rhubarbhmi-studio | wc -l)" -eq 1
+
+      - name: Quit with and without unsaved changes
+        run: |
+          quit() { osascript -e 'with timeout of 5 seconds' -e 'quit app "RhubarbHMI Studio"' -e 'end timeout' || true; sleep 4; }
+          osascript -e 'tell app "RhubarbHMI Studio" to activate' -e 'delay 1' \
+            -e 'tell app "System Events" to keystroke "a" using command down' -e 'delay 1' \
+            -e 'tell app "System Events" to key code 51'
+          sleep 2
+          quit
+          screencapture -x shots/4-unsaved.png || true
+          pgrep -x rhubarbhmi-studio || { echo "::error::It quit without asking about unsaved changes"; exit 1; }
+          pkill -x rhubarbhmi-studio
+          sleep 2
+          open "$APP"
+          sleep 8
+          quit
+          if pgrep -x rhubarbhmi-studio; then echo "::error::It does not quit"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-installer
+          path: |
+            target/installer/*.dmg
+            shots/
+          if-no-files-found: warn

@@ -213,6 +213,11 @@ impl App {
         if self.dirty() { self.pending = Some(p) } else { self.go(ctx, p) }
     }
 
+    /// Opens a file that was double-clicked while Studio runs.
+    pub fn request_open(&mut self, ctx: &Context, path: PathBuf) {
+        self.request(ctx, Pending::Open(path));
+    }
+
     fn go(&mut self, ctx: &Context, p: Pending) {
         match p {
             Pending::New => self.load(Project::new("New project"), None),
@@ -600,6 +605,7 @@ impl App {
             (Edit::All, "Select all", "Ctrl+A"),
         ] {
             let on = some || (e == Edit::All && self.screen().is_some());
+            let key = if cfg!(target_os = "macos") { key.replace("Ctrl+", "⌘") } else { key.into() };
             if ui.add_enabled(on, egui::Button::new(text).shortcut_text(key)).clicked() {
                 let ctx = ui.ctx().clone();
                 self.edit(&ctx, e);
@@ -735,7 +741,7 @@ impl App {
                 self.canvas.zoom = Some((self.canvas.shown_zoom / 1.25).max(0.1));
             }
             ui.label(format!("{:.0} %", self.canvas.shown_zoom * 100.0));
-            if ui.button("+").on_hover_text("Zoom in (or Ctrl and the mouse wheel)").clicked() {
+            if ui.button("+").on_hover_text("Zoom in (or Ctrl, on a Mac Command, and the mouse wheel)").clicked() {
                 self.canvas.zoom = Some((self.canvas.shown_zoom * 1.25).min(8.0));
             }
             if ui.button("Fit").clicked() {

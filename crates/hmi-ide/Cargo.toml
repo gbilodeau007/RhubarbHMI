@@ -24,6 +24,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 tokio-util = "0.7"
 ureq = { version = "3", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The same winit as eframe's, to make the event loop (see main.rs)
+winit = "0.30"
+
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
 tokio = { version = "1", features = ["net"] }

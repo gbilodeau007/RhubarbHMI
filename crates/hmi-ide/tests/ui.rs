@@ -447,3 +447,22 @@ fn every_new_object_can_be_dropped() {
         assert_eq!(h.state().project.screens[0].objects[i].kind.label().replace('_', " "), name);
     }
 }
+
+/// As a double-click in Finder does while Studio runs.
+#[test]
+fn a_file_opened_from_outside_asks_about_unsaved_changes() {
+    let mut h = window("outside");
+    let ctx = h.ctx.clone();
+    h.state_mut().request_open(&ctx, DEMO.into());
+    h.run_steps(3);
+    assert_eq!(h.state().project.name, "Simulator demo");
+
+    h.state_mut().project.name = "Changed".into();
+    h.state_mut().request_open(&ctx, DEMO.into());
+    h.run_steps(3);
+    assert_eq!(h.state().project.name, "Changed");
+    h.get_by_label("Save your changes?");
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert_eq!(h.state().project.name, "Changed");
+}
