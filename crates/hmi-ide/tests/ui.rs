@@ -572,3 +572,30 @@ fn keys_for_a_dialog_wait_until_it_is_there() {
     assert!(h.state().preview.is_some());
     h.state_mut().close();
 }
+
+/// A slow computer draws rarely: typing must not need a pass for each character.
+#[test]
+fn an_address_and_a_pin_typed_at_once() {
+    let mut h = window("typed");
+    h.state_mut().open_file(DEMO.as_ref());
+    h.run_steps(3);
+    let tab = (Modifiers::NONE, Key::Tab);
+    at_once(&mut h, &[tab, tab, tab, tab, tab, tab, (Modifiers::NONE, Key::Space), (Modifiers::NONE, Key::Escape)]);
+    assert!(h.state().device.open);
+    let back = (Modifiers::SHIFT, Key::Tab);
+    at_once(&mut h, &[back, back, back, back]);
+    let press = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    let type_in = |h: &mut Ui, t: &str| {
+        for c in t.chars() {
+            let events = &mut h.input_mut().events;
+            events.extend([press(Key::from_name(&c.to_string()).unwrap()), egui::Event::Text(c.into())]);
+        }
+    };
+    type_in(&mut h, "10.1.0.18:8090");
+    h.input_mut().events.push(press(Key::Tab));
+    type_in(&mut h, "2580");
+    // The address, Tab, the PIN
+    h.run_steps(3);
+    assert_eq!(h.state().settings.panel, "10.1.0.18:8090");
+    assert_eq!(h.state().device.pin, "2580");
+}

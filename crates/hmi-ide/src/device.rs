@@ -9,7 +9,7 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct Device {
     pub open: bool,
-    pin: String,
+    pub pin: String,
     /// What the panel last said about itself.
     info: Option<Value>,
     check: Option<Job<Result<Value, String>>>,

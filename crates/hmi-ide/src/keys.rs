@@ -1,9 +1,11 @@
 //! One key at a time. When drawing takes long, or the system hands keys over late, several
 //! arrive together, and Studio would act on them in the order of its own code: "select all" and
-//! "delete" would delete first. So each pass gets one key, and the next ones wait for the next
-//! pass, in their order. It works on the raw input, before egui moves the focus with Tab.
+//! "delete" would delete first, and two Tabs would count as one. So each pass gets one key, and
+//! the next ones wait for the next pass, in their order. Text is the exception: what is typed in
+//! one go stays together, or it would trail behind on a computer that draws slowly.
+//! It works on the raw input, before egui moves the focus with Tab.
 
-use egui::{Context, Event, Key, Modifiers, Plugin, RawInput, Ui};
+use egui::{Context, Event, Plugin, RawInput, Ui};
 
 /// More than this can't be typing; then nothing waits any longer.
 const MOST: usize = 200;
@@ -13,48 +15,59 @@ pub struct OneKeyAtATime {
     later: Vec<Event>,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Press {
-    Key(Key, Modifiers),
-    Copy,
-    Cut,
-    Paste,
+    /// Characters. The space bar also presses buttons, so it is a key.
+    Text,
+    Key,
+    /// A key that is held down
+    Repeat,
 }
 
-fn press(e: &Event) -> Option<Press> {
+/// `before` and `after`: the events beside it. A key and its text come as two, one after the other.
+fn press(before: Option<&Event>, e: &Event, after: Option<&Event>) -> Option<Press> {
+    let text = |e: Option<&Event>| matches!(e, Some(Event::Text(t)) if !t.trim().is_empty());
     match e {
-        Event::Key { key, pressed: true, modifiers, .. } => Some(Press::Key(*key, *modifiers)),
-        Event::Copy => Some(Press::Copy),
-        Event::Cut => Some(Press::Cut),
-        Event::Paste(_) => Some(Press::Paste),
+        Event::Key { pressed: true, .. } if text(after) => Some(Press::Text),
+        Event::Key { pressed: true, repeat: true, .. } => Some(Press::Repeat),
+        Event::Key { pressed: true, .. } | Event::Copy | Event::Cut | Event::Paste(_) => Some(Press::Key),
+        // Of the key before it
+        Event::Text(_) if matches!(before, Some(Event::Key { pressed: true, .. })) => None,
+        Event::Text(_) => Some(Press::Text),
         _ => None,
     }
 }
 
 /// What must keep its place among the keys. The mouse does not wait.
 fn of_the_keyboard(e: &Event) -> bool {
-    press(e).is_some() || matches!(e, Event::Key { .. } | Event::Text(_) | Event::Ime(_) | Event::ModifiersChanged(_))
+    matches!(
+        e,
+        Event::Key { .. } | Event::Text(_) | Event::Copy | Event::Cut | Event::Paste(_) | Event::Ime(_) | Event::ModifiersChanged(_)
+    )
 }
 
-/// Splits off what waits: all of the keyboard from the second key on. A key that is held down
-/// repeats, and its repeats stay together: they must not pile up.
+/// Splits off what waits: all of the keyboard from the second key on. The repeats of a key that
+/// is held down stay with it: they must not pile up.
 fn split(events: Vec<Event>) -> (Vec<Event>, Vec<Event>) {
-    let (mut now, mut later) = (Vec::new(), Vec::new());
-    let mut first = None;
-    for e in events {
-        if later.is_empty()
-            && let Some(p) = press(&e)
-        {
-            match &first {
-                None => first = Some(p),
-                Some(f) if *f == p => {}
-                Some(_) => {
-                    later.push(e);
-                    continue;
-                }
-            }
+    let mut last = None;
+    let mut at = events.len();
+    for (i, e) in events.iter().enumerate() {
+        let before = i.checked_sub(1).and_then(|i| events.get(i));
+        let Some(p) = press(before, e, events.get(i + 1)) else { continue };
+        let together = match last {
+            None => true,
+            Some(Press::Text) => p == Press::Text,
+            Some(_) => p == Press::Repeat,
+        };
+        if !together {
+            at = i;
+            break;
         }
-        if !later.is_empty() && of_the_keyboard(&e) { later.push(e) } else { now.push(e) }
+        last = Some(p);
+    }
+    let (mut now, mut later) = (Vec::new(), Vec::new());
+    for (i, e) in events.into_iter().enumerate() {
+        if i >= at && of_the_keyboard(&e) { later.push(e) } else { now.push(e) }
     }
     (now, later)
 }
@@ -84,24 +97,44 @@ impl Plugin for OneKeyAtATime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{Key, Modifiers};
 
-    fn key(key: Key, pressed: bool) -> Event {
-        Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }
+    fn key(key: Key, pressed: bool, repeat: bool) -> Event {
+        Event::Key { key, physical_key: None, pressed, repeat, modifiers: Modifiers::NONE }
     }
 
     #[test]
     fn the_second_key_waits_and_the_mouse_does_not() {
         let mouse = Event::PointerMoved(egui::pos2(1.0, 2.0));
-        let text = Event::Text("a".into());
-        let all = vec![key(Key::A, true), text.clone(), key(Key::A, false), key(Key::Delete, true), mouse.clone(), key(Key::Delete, false)];
-        let (now, later) = split(all);
-        assert_eq!(now, [key(Key::A, true), text, key(Key::A, false), mouse]);
-        assert_eq!(later, [key(Key::Delete, true), key(Key::Delete, false)]);
+        let (tab, delete) = (|p| key(Key::Tab, p, false), |p| key(Key::Delete, p, false));
+        let (now, later) = split(vec![tab(true), tab(false), delete(true), mouse.clone(), delete(false)]);
+        assert_eq!(now, [tab(true), tab(false), mouse]);
+        assert_eq!(later, [delete(true), delete(false)]);
+        // The same key twice is two keys, too
+        let (now, later) = split(vec![tab(true), tab(false), tab(true), tab(false)]);
+        assert_eq!((now.len(), later.len()), (2, 2));
+    }
+
+    #[test]
+    fn typed_text_stays_together() {
+        let text = |t: &str| Event::Text(t.into());
+        let ab = vec![key(Key::A, true, false), text("a"), key(Key::B, true, false), text("b"), key(Key::A, false, false), text("é")];
+        let after = vec![key(Key::Tab, true, false), key(Key::Tab, false, false), key(Key::C, true, false), text("c")];
+        let (now, later) = split([ab.clone(), after.clone()].concat());
+        assert_eq!((now, later), (ab, after.clone()));
+        // The next field gets its text only after the Tab
+        let (now, later) = split(after);
+        assert_eq!((now.len(), later.len()), (2, 2));
+        // The space bar with its text
+        let (now, later) = split(vec![key(Key::Space, true, false), text(" "), key(Key::Tab, true, false)]);
+        assert_eq!((now.len(), later.len()), (2, 1));
     }
 
     #[test]
     fn a_key_held_down_does_not_pile_up() {
-        let (now, later) = split(vec![key(Key::ArrowLeft, true); 5]);
+        let mut held = vec![key(Key::ArrowLeft, true, true); 5];
+        held[0] = key(Key::ArrowLeft, true, false);
+        let (now, later) = split(held);
         assert_eq!((now.len(), later.len()), (5, 0));
     }
 }
