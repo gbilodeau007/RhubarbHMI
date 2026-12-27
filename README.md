@@ -28,7 +28,7 @@ internet connection for the installation. Copy `rhubarbhmi-<version>-raspberry-p
 [Installers](#installers)) to the Pi, then, on the Pi:
 
 ```bash
-sudo sh rhubarbhmi-0.1.1-raspberry-pi.run
+sudo sh rhubarbhmi-0.1.2-raspberry-pi.run
 ```
 
 It installs the runtime as a service and the kiosk, asks for a PIN, and shows the address for *Download to panel* in

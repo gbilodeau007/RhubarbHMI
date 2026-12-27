@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/hmi-core", "crates/hmi-runtime", "crates/hmi-ide"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 
