@@ -111,6 +111,50 @@ jobs:
           sleep 8
           if pgrep -x rhubarbhmi-studio || curl -s -m 3 -o /dev/null "http://127.0.0.1:$p/"; then echo "::error::The preview still runs"; exit 1; fi
 
+      - name: Download to a panel
+        run: |
+          # The runtime is the panel. At the Mac's network address it takes Studio for another
+          # computer, so it wants the PIN, as a real panel does.
+          cargo build --locked -p hmi-runtime
+          ip=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
+          data="$RUNNER_TEMP/panel"
+          pin=$((RANDOM % 9000 + 1000))
+          echo "$pin" | target/debug/rhubarbhmi-runtime --data "$data" --set-pin
+          target/debug/rhubarbhmi-runtime --data "$data" --port 8090 > shots/panel.log 2>&1 &
+          panel=$!
+          sleep 3
+          ask() { curl -s -m 5 "http://$ip:8090/device.json" | python3 -c "import json,sys; print(json.load(sys.stdin)['$1'])"; }
+          test "$(ask pin)" = True
+          cp examples/Simulator_demo.hmiproj "$RUNNER_TEMP/CI_download.hmiproj"
+          open "$RUNNER_TEMP/CI_download.hmiproj"
+          sleep 12
+          # The keys of the test download_by_keyboard_with_the_pin
+          keys() { osascript -e 'tell app "System Events"' -e "repeat $1 times" -e "$2" -e 'delay 0.4' -e 'end repeat' -e 'end tell'; }
+          osascript -e 'tell app "RhubarbHMI Studio" to activate'
+          sleep 1
+          keys 6 'key code 48'  # Tab: to "Download to panel…"
+          keys 1 'key code 49'  # Space
+          keys 1 'key code 53'  # Escape: no focus
+          keys 4 'key code 48 using shift down'  # back to the address
+          keys 1 "keystroke \"$ip:8090\""
+          keys 1 'key code 48'
+          keys 1 "keystroke \"$pin\""
+          keys 2 'key code 48'  # to "Download"
+          keys 1 'key code 49'
+          sleep 5
+          screencapture -x shots/8-download-question.png || true
+          test ! -e "$data/project.hmiproj" || { echo "::error::Downloaded without asking"; exit 1; }
+          keys 1 'key code 48'  # to "Replace it"
+          keys 1 'key code 49'
+          for _ in $(seq 20); do test -e "$data/project.hmiproj" && break; sleep 1; done
+          sleep 4
+          screencapture -x shots/9-downloaded.png || true
+          cat shots/panel.log
+          test "$(ask project)" = "Simulator demo" || { echo "::error::The panel does not run the project"; exit 1; }
+          target/debug/rhubarbhmi-runtime --check "$data/project.hmiproj"
+          kill $panel
+          osascript -e 'quit app "RhubarbHMI Studio"'
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

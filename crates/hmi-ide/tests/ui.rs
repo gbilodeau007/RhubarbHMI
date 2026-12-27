@@ -297,6 +297,56 @@ fn download_to_a_panel() {
     assert_eq!(Project::load(&data.join("project.hmiproj")).unwrap(), h.state().project);
 }
 
+/// The macOS workflow does the same with a real keyboard, and the runtime as the panel.
+#[test]
+fn download_by_keyboard_with_the_pin() {
+    let mut h = window("download-keys");
+    let ctx = h.ctx.clone();
+    h.state_mut().request_open(&ctx, DEMO.into());
+    h.run_steps(3);
+    let data = folder("panel-keys");
+    let port = {
+        let app = h.state();
+        let _in = app.rt.enter();
+        let settings = Settings { data: data.clone(), pin: Some("2580".into()), passwords: Default::default(), downloads: true, preview: false, python: None };
+        let server = Server::start(settings, Project::new("Old one"), Values::Simulated).unwrap();
+        let l = app.rt.block_on(tokio::net::TcpListener::bind("0.0.0.0:0")).unwrap();
+        let port = l.local_addr().unwrap().port();
+        app.rt.spawn(server.serve(l, Default::default()));
+        port
+    };
+    let key = |h: &mut Ui, n: usize, k: Key, m: Modifiers| {
+        for _ in 0..n {
+            h.key_press_modifiers(m, k);
+            h.run_steps(2);
+        }
+    };
+    let text = |h: &mut Ui, t: &str| {
+        h.event(egui::Event::Text(t.into()));
+        h.run_steps(2);
+    };
+    // Project, Edit, Save, Preview, Preview with PLC, Download to panel…
+    key(&mut h, 6, Key::Tab, Modifiers::NONE);
+    key(&mut h, 1, Key::Space, Modifiers::NONE);
+    assert!(h.state().device.open);
+    // From no focus back to the last buttons: Download, Check, PIN, address
+    key(&mut h, 1, Key::Escape, Modifiers::NONE);
+    key(&mut h, 4, Key::Tab, Modifiers::SHIFT);
+    // Not localhost, which would need no PIN
+    text(&mut h, &format!("127.0.0.2:{port}"));
+    assert_eq!(h.state().settings.panel, format!("127.0.0.2:{port}"));
+    key(&mut h, 1, Key::Tab, Modifiers::NONE);
+    text(&mut h, "2580");
+    key(&mut h, 2, Key::Tab, Modifiers::NONE);
+    key(&mut h, 1, Key::Space, Modifiers::NONE);
+    until(&mut h, "the question", |h| h.query_by_label("Replace it").is_some());
+    key(&mut h, 1, Key::Tab, Modifiers::NONE);
+    assert!(!data.join("project.hmiproj").exists());
+    key(&mut h, 1, Key::Space, Modifiers::NONE);
+    until(&mut h, "the panel's answer", |h| h.query_by_label("same as this project").is_some());
+    assert_eq!(Project::load(&data.join("project.hmiproj")).unwrap(), h.state().project);
+}
+
 #[test]
 #[ignore = "needs the pi_opcua simulator on port 4840"]
 fn import_from_a_running_server() {
