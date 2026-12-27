@@ -7,6 +7,7 @@ mod draw;
 mod history;
 pub mod import;
 mod jobs;
+mod keys;
 mod preview;
 mod props;
 mod scripts;

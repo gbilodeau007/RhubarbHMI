@@ -25,7 +25,7 @@ fn window(name: &str) -> Ui {
         .with_size(vec2(1500.0, 920.0))
         .with_max_steps(50)
         .with_accessibility_check(false)
-        .with_context_setup(hmi_ide::app::add_fonts)
+        .with_context_setup(hmi_ide::app::set_up)
         .wgpu()
         .build_ui_state(|ui, app: &mut App| app.show(ui), app);
     h.run_steps(3);
@@ -532,6 +532,43 @@ fn scripts_are_allowed_by_keyboard() {
     h.run_steps(3);
     h.key_press(Key::Space);
     h.run_steps(3);
+    assert!(h.state().preview.is_some());
+    h.state_mut().close();
+}
+
+/// All in one frame, as after a slow one.
+fn at_once(h: &mut Ui, keys: &[(Modifiers, Key)]) {
+    for &(modifiers, key) in keys {
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+        }
+    }
+    h.run_steps(keys.len() + 2);
+}
+
+#[test]
+fn keys_that_arrive_together_keep_their_order() {
+    let mut h = window("together");
+    h.state_mut().open_file(DEMO.as_ref());
+    h.run_steps(3);
+    let count = |h: &Ui| h.state().project.screens[0].objects.len();
+    let all = count(&h);
+    at_once(&mut h, &[(Modifiers::COMMAND, Key::A), (Modifiers::NONE, Key::Delete)]);
+    assert_eq!(count(&h), 0);
+    at_once(&mut h, &[(Modifiers::COMMAND, Key::Z)]);
+    assert_eq!(count(&h), all);
+    // An edit and its undo, too: each is a step of its own
+    at_once(&mut h, &[(Modifiers::COMMAND, Key::A), (Modifiers::NONE, Key::Delete), (Modifiers::COMMAND, Key::Z)]);
+    assert_eq!(count(&h), all);
+}
+
+#[test]
+fn keys_for_a_dialog_wait_until_it_is_there() {
+    let mut h = window("dialog");
+    let ctx = h.ctx.clone();
+    h.state_mut().request_open(&ctx, DEMO.replace("Simulator_demo", "Scripts_and_animations").into());
+    h.run_steps(3);
+    at_once(&mut h, &[(Modifiers::NONE, Key::F5), (Modifiers::NONE, Key::Tab), (Modifiers::NONE, Key::Space)]);
     assert!(h.state().preview.is_some());
     h.state_mut().close();
 }

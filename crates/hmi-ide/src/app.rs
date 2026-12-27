@@ -6,7 +6,7 @@ use crate::history::History;
 use crate::import::{self, Import};
 use crate::preview::Preview;
 use crate::settings::Settings;
-pub use crate::draw::add_fonts;
+use crate::draw::add_fonts;
 use crate::{props, scripts, tables, toolbox};
 use egui::{Context, Event, Key, KeyboardShortcut, Modifiers, RichText, Ui};
 use hmi_core::{EXTENSION, Place, Problem, Project, Screen, free_name};
@@ -89,6 +89,12 @@ pub fn data_dir() -> PathBuf {
     base.unwrap_or_else(std::env::temp_dir).join("rhubarbhmi-studio")
 }
 
+/// What the window needs before its first pass.
+pub fn set_up(ctx: &Context) {
+    add_fonts(ctx);
+    ctx.add_plugin(crate::keys::OneKeyAtATime::default());
+}
+
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -101,7 +107,7 @@ const PREVIEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5
 impl App {
     /// `data`: the folder for settings and certificates.
     pub fn new(ctx: &Context, data: PathBuf) -> App {
-        add_fonts(ctx);
+        set_up(ctx);
         let project = Project::new("New project");
         App {
             saved: project.clone(),
