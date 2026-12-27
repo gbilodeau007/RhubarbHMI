@@ -91,7 +91,10 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             #[cfg(target_os = "macos")]
-            macos::set_context(&cc.egui_ctx);
+            {
+                macos::set_context(&cc.egui_ctx);
+                macos::remove_services();
+            }
             let mut app = App::new(&cc.egui_ctx, hmi_ide::app::data_dir());
             if let Some(p) = path {
                 app.open_file(&p);

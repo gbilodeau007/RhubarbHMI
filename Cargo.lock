@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "hmi-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pi_opcua",
  "serde",
@@ -2271,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "hmi-ide"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "eframe",
  "egui",
@@ -2289,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "hmi-runtime"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "axum",

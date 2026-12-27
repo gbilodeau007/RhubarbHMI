@@ -105,19 +105,30 @@ jobs:
           quit() { osascript -e 'with timeout of 5 seconds' -e 'quit app "RhubarbHMI Studio"' -e 'end timeout' || true; sleep 4; }
           # The program in front and its window's title, which has a dot while changes are unsaved
           front() { osascript -e 'tell app "System Events" to tell (first process whose frontmost is true) to get name & ": " & (name of window 1)' 2>&1 || true; }
-          changed=0
-          for try in 1 2 3; do
-            osascript -e 'tell app "RhubarbHMI Studio" to activate' -e 'delay 2'
-            echo "try $try, before: $(front)"
-            osascript -e 'tell app "System Events" to keystroke "a" using command down' -e 'delay 1' \
-              -e 'tell app "System Events" to key code 51'
-            sleep 2
-            screencapture -x "shots/4-changed-$try.png" || true
-            title=$(front)
-            echo "try $try, after: $title"
-            case "$title" in *●*) changed=1; break ;; esac
-          done
-          test $changed -eq 1 || { echo "::error::The keys of the test changed nothing (says nothing about quitting)"; exit 1; }
+          osascript -e 'tell app "RhubarbHMI Studio" to activate' -e 'delay 2'
+          echo "before: $(front)"
+          # The first keys Studio gets, each pressed once. The dot must appear at once: macOS
+          # once kept Studio waiting for 3 seconds at the first key.
+          osascript > shots/first-keys.txt <<'END'
+          use framework "Foundation"
+          use scripting additions
+          set begin to current application's NSDate's |date|()
+          tell application "System Events"
+            keystroke "a" using command down
+            key code 51
+            repeat 100 times
+              if name of window 1 of (first process whose frontmost is true) contains "●" then exit repeat
+              delay 0.1
+            end repeat
+          end tell
+          return (-(begin's timeIntervalSinceNow())) as real
+          END
+          seconds=$(cat shots/first-keys.txt)
+          title=$(front)
+          screencapture -x shots/4-changed.png || true
+          echo "after $seconds s: $title"
+          case "$title" in *●*) ;; *) echo "::error::Cmd+A and Delete changed nothing (says nothing about quitting)"; exit 1 ;; esac
+          python3 -c "import sys; sys.exit(float('$seconds'.replace(',', '.')) > 2)" || { echo "::error::The first keys took $seconds s"; exit 1; }
           quit
           screencapture -x shots/4-unsaved.png || true
           pgrep -x rhubarbhmi-studio || { echo "::error::It quit without asking about unsaved changes"; exit 1; }

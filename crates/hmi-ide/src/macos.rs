@@ -108,6 +108,31 @@ pub fn add_handlers() {
     }
 }
 
+/// Takes the Services submenu out of winit's menu. macOS fills it at the first key press after
+/// the start and asks the Shortcuts app for that, which froze Studio for 3 seconds on GitHub's
+/// Intel Mac; and Studio has nothing to offer to a service. Call once the app has launched.
+pub fn remove_services() {
+    unsafe {
+        let msg = objc_msgSend as *const c_void;
+        let get: unsafe extern "C" fn(Id, Sel) -> Id = std::mem::transmute(msg);
+        let index_of: unsafe extern "C" fn(Id, Sel, Id) -> isize = std::mem::transmute(msg);
+        let remove: unsafe extern "C" fn(Id, Sel, isize) = std::mem::transmute(msg);
+        let set: unsafe extern "C" fn(Id, Sel, Id) = std::mem::transmute(msg);
+        let app = get(objc_getClass(c"NSApplication".as_ptr()), sel_registerName(c"sharedApplication".as_ptr()));
+        let services = get(app, sel_registerName(c"servicesMenu".as_ptr()));
+        // The menu it is in. A message to nil does nothing and returns nil.
+        let menu = get(services, sel_registerName(c"supermenu".as_ptr()));
+        if menu.is_null() {
+            return;
+        }
+        let i = index_of(menu, sel_registerName(c"indexOfItemWithSubmenu:".as_ptr()), services);
+        set(app, sel_registerName(c"setServicesMenu:".as_ptr()), std::ptr::null_mut());
+        if i >= 0 {
+            remove(menu, sel_registerName(c"removeItemAtIndex:".as_ptr()), i);
+        }
+    }
+}
+
 /// Apps started from Finder don't get the shell's PATH, so Python from Homebrew or python.org
 /// would not be found for the preview's scripts. Call before any thread starts.
 pub fn add_python_paths() {
