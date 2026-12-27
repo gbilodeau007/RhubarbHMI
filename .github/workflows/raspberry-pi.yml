@@ -41,6 +41,13 @@ jobs:
             image: raspios_lite_armhf
           - system: bookworm-32-bit
             image: raspios_oldstable_lite_armhf
+          # The kiosk from power-on, in a whole virtual computer
+          - system: trixie-64-bit-kiosk
+            image: raspios_lite_arm64
+            mode: kiosk
+          - system: bookworm-64-bit-kiosk
+            image: raspios_oldstable_lite_arm64
+            mode: kiosk
     name: try (${{ matrix.system }})
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -53,7 +60,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q systemd-container qemu-user-static python3-pil
+          sudo apt-get install -y -q systemd-container qemu-user-static qemu-system-arm python3-pil
       - name: Raspberry Pi OS
         run: |
           url=$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://downloads.raspberrypi.com/${{ matrix.image }}_latest)
@@ -62,8 +69,8 @@ jobs:
           curl -fsSL --retry 3 "$url.sha256" | sha256sum -c
           mv "$(basename "$url")" pi.img.xz
           unxz pi.img.xz
-      - name: Install, use, restart, update and remove it
-        run: sudo bash .github/try-pi.sh pi.img installer/*.run shots
+      - name: ${{ matrix.mode == 'kiosk' && 'Install it and start the kiosk from power-on' || 'Install, use, restart, update and remove it' }}
+        run: sudo bash .github/try-pi.sh pi.img installer/*.run shots ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

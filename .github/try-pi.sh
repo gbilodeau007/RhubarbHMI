@@ -1,18 +1,23 @@
 #!/bin/bash
 # Tries the Raspberry Pi installer in a Raspberry Pi OS image, on an ARM computer with Linux.
 #
-#   sudo bash try-pi.sh IMAGE INSTALLER.run FOLDER-FOR-PICTURES-AND-LOGS
+#   sudo bash try-pi.sh IMAGE INSTALLER.run FOLDER-FOR-PICTURES-AND-LOGS [kiosk]
 #
 # The system of the image starts in a container: its own systemd, packages and package sources,
 # but this computer's kernel. So this shows nothing about the Pi's graphics, screen, touch and
 # its start from the SD card; the kiosk's browser gets a virtual screen. If the processor can't
 # run 32-bit programs, those are emulated. Then nothing starts by itself and the kiosk's
 # browser is only installed.
+#
+# With "kiosk" (64 bit only): after installing, the image starts from power-on in a whole
+# virtual computer, twice, and the kiosk must come up by itself, on an upright screen. That
+# computer isn't a Raspberry Pi either: it needs Debian's kernel instead of the Pi's.
 set -eu
-img=$1 installer=$2 shots=$3
+img=$1 installer=$2 shots=$3 mode=${4:-installer}
 here=$(cd "$(dirname "$0")" && pwd)
 examples=$here/../examples
 root=/mnt/pi
+. "$here/pi-computer.sh"
 port=8080
 mkdir -p "$shots" "$root"
 
@@ -22,6 +27,7 @@ fail() { echo "::error::$*"; exit 1; }
 loop=$(losetup --show -f "$img")
 background=""
 finish() {
+    power_cut
     [ -z "$background" ] || kill $background 2>/dev/null || true
     machinectl terminate pi 2>/dev/null || true
     sleep 2
@@ -141,6 +147,63 @@ right=$(download "$pin")
 [ "$right" = '{"error":null}' ] || fail "The download failed: $right"
 sleep 3
 runs "downloaded"
+
+if [ "$mode" = kiosk ]; then
+    [ $boots = 1 ] || fail "This needs a system that starts in the container"
+    step "Switch the kiosk on"
+    # It can't start in the container, which has no screen, and says so. From here on, only the
+    # system itself starts it.
+    pi 'rhubarbhmi kiosk on' || echo "(as expected: no screen here)"
+    systemctl -M pi stop rhubarbhmi-kiosk || true
+    [ "$(systemctl -M pi is-enabled rhubarbhmi-kiosk)" = enabled ] || fail "The kiosk is not enabled"
+    echo 'MODULES=most' > "$root/etc/initramfs-tools/conf.d/try-pi"
+    pi 'apt-get install -y -q linux-image-arm64' > "$shots/kernel.log" 2>&1 || { tail -30 "$shots/kernel.log"; fail "No kernel for the virtual computer"; }
+    kernel=$(cd "$root/boot" && ls vmlinuz-*-arm64 | sort -V | tail -n1)
+    version=${kernel#vmlinuz-}
+    [ -s "$root/boot/initrd.img-$version" ] || pi "update-initramfs -c -k $version" >> "$shots/kernel.log" 2>&1
+    cp "$root/boot/vmlinuz-$version" /tmp/pi-kernel
+    cp "$root/boot/initrd.img-$version" /tmp/pi-initrd
+    # The computer has a network of its own. Its log goes to the serial port, and from there here.
+    rm "$root"/etc/systemd/system/{NetworkManager,NetworkManager-wait-online}.service
+    mkdir -p "$root/etc/systemd/journald.conf.d"
+    printf '[Journal]\nForwardToConsole=yes\nTTYPath=/dev/ttyAMA0\n' > "$root/etc/systemd/journald.conf.d/99-try-pi.conf"
+    machinectl poweroff pi
+    wait $background || true
+    background=""
+    umount "$root"
+    losetup -d "$loop"
+
+    ip=127.0.0.1 port=18080
+    # shows N: waits until the kiosk's browser says that it draws the page, and looks at the screen
+    shows() {
+        begin=$SECONDS
+        until curl -fsS -m 5 "http://$ip:$port/device.json" 2>/dev/null | grep -q '"panel":true'; do
+            if [ $((SECONDS - begin)) -gt 780 ] || ! kill -0 "$computer"; then
+                picture "$shots/kiosk-$1-failed.png" || true
+                grep -aE 'rhubarbhmi|labwc|start\[|session\[' "$shots/start-$1.log" | tail -40
+                fail "Start $1: the kiosk does not come up by itself"
+            fi
+            sleep 5
+        done
+        echo "Start $1: the kiosk's page was there after $((SECONDS - begin)) s"
+        sleep 20
+        picture "$shots/kiosk-$1.png"
+        size=$(python3 -c 'import sys; from PIL import Image; print(*Image.open(sys.argv[1]).size)' "$shots/kiosk-$1.png")
+        [ "$size" = "720 1280" ] || fail "Start $1: the screen is not upright ($size)"
+        python3 "$here/pictures-show.py" "$shots/kiosk-$1.png" || fail "Start $1: the kiosk's screen is empty (see kiosk-$1.png)"
+        runs "start $1"
+    }
+    step "Power on"
+    power_on "$img" /tmp/pi-kernel /tmp/pi-initrd "$shots/start-1.log"
+    shows 1
+    step "Power cut, and on again"
+    power_cut
+    power_on "$img" /tmp/pi-kernel /tmp/pi-initrd "$shots/start-2.log"
+    shows 2
+    power_cut
+    echo "PASS the kiosk starts by itself"
+    exit 0
+fi
 
 if [ $boots = 1 ]; then
     step "The kiosk's browser, on a virtual screen"
