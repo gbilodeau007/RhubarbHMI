@@ -1,0 +1,75 @@
+# Builds Studio's Linux installers, as packaging/build-installers.sh does for the releases, then
+# installs and uses them in clean Ubuntu, Debian and Fedora systems (see .github/try-linux.sh for
+# what that can't show). Run it from the Actions tab ("Run workflow"); the installers, pictures
+# and logs are kept as the run's artifacts. It doesn't change any release.
+name: Linux installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the installers
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          sh packaging/build-installers.sh linux
+          # The panel of the download test
+          cargo build --release --locked -p hmi-runtime --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-test-panel
+          path: target/x86_64-unknown-linux-musl/release/rhubarbhmi-runtime
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-installer
+          path: |
+            target/installer/*.run
+            target/installer/*.deb
+          if-no-files-found: error
+
+  try:
+    needs: build
+    strategy:
+      # The result of one system says nothing about the others
+      fail-fast: false
+      matrix:
+        include:
+          - system: ubuntu-24.04
+            image: ubuntu:24.04
+          - system: debian-13
+            image: debian:13
+          - system: fedora
+            image: fedora:latest
+    name: try (${{ matrix.system }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-test-panel
+          path: panel
+      - name: Install, use and remove it
+        run: |
+          chmod +x panel/rhubarbhmi-runtime
+          docker run --rm --shm-size 1g -v "$PWD:/work" -w /work ${{ matrix.image }} \
+            bash .github/try-linux.sh installer panel/rhubarbhmi-runtime shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-${{ matrix.system }}
+          path: shots/
+          if-no-files-found: warn
