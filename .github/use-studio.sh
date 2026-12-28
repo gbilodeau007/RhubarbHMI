@@ -54,7 +54,6 @@ if [ "$mode" = wayland ]; then
     for _ in $(seq 20); do socket=$(cd "$XDG_RUNTIME_DIR"; ls -d wayland-? 2>/dev/null) && break; sleep 0.5; done
     export WAYLAND_DISPLAY=${socket:?labwc does not start}
     cp "$examples/Trend_and_alarms.hmiproj" "$work/CI_wayland.hmiproj"
-    before=$(sha256sum < "$work/CI_wayland.hmiproj")
     program=$(command -v rhubarbhmi-studio || echo "$HOME/.local/bin/rhubarbhmi-studio")
     "$program" "$work/CI_wayland.hmiproj" > "$shots/wayland-studio.log" 2>&1 &
     studio=$!
@@ -64,12 +63,14 @@ if [ "$mode" = wayland ]; then
     cat "$shots/wayland-studio.log"
     kill -0 $studio || fail "Studio ended"
     python3 "$here/studio-drawn.py" "$shots/wayland.png" || fail "The window is empty (see wayland.png)"
-    # Select all, delete, save
-    wtype -M ctrl a -m ctrl; sleep 1
-    wtype -k Delete; sleep 1
-    wtype -M ctrl s -m ctrl; sleep 2
+    # Select all, delete, save. All with one wtype: it plugs its own keyboard in and out again,
+    # and Studio must have noticed it before the first key, as it has on a real computer.
+    wtype -s 1500 -M ctrl a -m ctrl -s 700 -k Delete -s 700 -M ctrl s -m ctrl -s 1500
     grim "$shots/wayland-changed.png"
-    test "$(sha256sum < "$work/CI_wayland.hmiproj")" != "$before" || fail "The keys changed nothing (see wayland-changed.png)"
+    # Saving alone changes the file too, so look at what is in it
+    objects() { python3 -c 'import json,sys; print(len(next(s for s in json.load(open(sys.argv[1]))["screens"] if s["name"] == "Main")["objects"]))' "$1"; }
+    echo "Objects before: $(objects "$examples/Trend_and_alarms.hmiproj"), saved: $(objects "$work/CI_wayland.hmiproj")"
+    test "$(objects "$work/CI_wayland.hmiproj")" = 0 || fail "The keys deleted nothing, or it was not saved (see wayland-changed.png)"
     exit 0
 fi
 
