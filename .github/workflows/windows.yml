@@ -132,6 +132,10 @@ jobs:
         run: |
           . .github/windows-tools.ps1
           python -m pip install --quiet websockets pillow
+          # On a new PC, Edge covers the page with its welcome window, and may not draw it then
+          $edge = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+          New-Item $edge -Force | Out-Null
+          Set-ItemProperty $edge HideFirstRunExperience 1 -Type DWord
           Open-Example Scripts_and_animations CI_scripts
           Send-Keys '{F5}'  # asks whether to run the scripts
           Start-Sleep 1
