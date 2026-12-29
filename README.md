@@ -7,8 +7,8 @@ A Raspberry Pi with the 7" Touch Display 2 shows the screens as a web page in a 
 mode. Other computers open the same page over the network. Values come from the PLC over OPC UA.
 
 **Status:** the editor (RhubarbHMI Studio), the runtime and the kiosk for the Pi are complete. They were
-tested with the PI_OPCUA simulator, and the kiosk in a Debian 13 virtual machine with a 720x1280 touch screen; not yet on
-a real Raspberry Pi, a real panel or with a real PLC.
+tested with the PI_OPCUA simulator, and the kiosk in a Debian 13 virtual machine with a 720x1280 touch screen. On
+real hardware, only a basic live test has been done so far; it worked.
 
 ## Try it
 
