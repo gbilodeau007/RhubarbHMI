@@ -5,7 +5,7 @@ use anyhow::{Context, bail};
 use clap::Parser;
 use hmi_core::Project;
 use hmi_runtime::access::{self, Secrets};
-use hmi_runtime::{Server, Settings, Values, scripts, server};
+use hmi_runtime::{Server, Settings, Values, messages, scripts, server, update};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -51,7 +51,7 @@ fn main() -> anyhow::Result<()> {
         // As a service: the journal has the time.
         log.format_timestamp(None);
     }
-    log.init();
+    messages::keep(log.build());
     let args = Args::parse();
     let data = match args.data {
         Some(d) => d,
@@ -69,6 +69,10 @@ fn main() -> anyhow::Result<()> {
         s.save(&secrets_path)?;
         println!("{} The runtime uses it from its next start.", if s.pin.is_some() { "PIN set." } else { "PIN removed." });
         return Ok(());
+    }
+
+    if args.project.is_none() && !args.check && args.set_password.is_none() {
+        update::start_newest(&data);
     }
 
     let load = |path: &Path| Project::load(path).map_err(|e| anyhow::anyhow!("{}:\n{e}", path.display()));
@@ -117,7 +121,10 @@ fn main() -> anyhow::Result<()> {
     };
     let result = runtime.block_on(run(project, settings, SocketAddr::new(args.bind, args.port)));
     runtime.shutdown_timeout(Duration::from_secs(1));
-    result
+    if result? {
+        return Err(update::restart()).context("cannot start the update");
+    }
+    Ok(())
 }
 
 fn open_secrets(data: &Path, path: &Path) -> anyhow::Result<Secrets> {
@@ -134,7 +141,8 @@ fn ask(question: &str) -> anyhow::Result<String> {
     Ok(s.trim_end_matches(['\r', '\n']).to_string())
 }
 
-async fn run(project: Project, settings: Settings, addr: SocketAddr) -> anyhow::Result<()> {
+/// Whether it ended for an update.
+async fn run(project: Project, settings: Settings, addr: SocketAddr) -> anyhow::Result<bool> {
     let listener =
         tokio::net::TcpListener::bind(addr).await.with_context(|| format!("cannot listen on {addr}"))?;
     log::info!("{}: http://localhost:{}/", project.name, addr.port());
@@ -149,7 +157,8 @@ async fn run(project: Project, settings: Settings, addr: SocketAddr) -> anyhow::
         log::info!("stopping");
         stopped.cancel();
     });
-    server.serve(listener, stop).await
+    server.clone().serve(listener, stop).await?;
+    Ok(server.updated())
 }
 
 async fn stop_signal() {

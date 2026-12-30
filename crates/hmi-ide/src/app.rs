@@ -1,7 +1,7 @@
 //! The window: menu, project tree, pages, properties and problems.
 
 use crate::canvas::{self, Arrange, Canvas};
-use crate::device::{self, Device};
+use crate::device::{self, Device, Task};
 use crate::history::History;
 use crate::import::{self, Import};
 use crate::preview::Preview;
@@ -38,6 +38,8 @@ enum Pending {
     New,
     Open(PathBuf),
     Pick,
+    /// The project a panel sent.
+    FromPanel(Box<Project>),
     Quit,
 }
 
@@ -169,7 +171,8 @@ impl App {
     }
 
     pub fn open_file(&mut self, path: &Path) {
-        match Project::load(path) {
+        // One with problems too: they are listed, to be fixed here.
+        match Project::load_unchecked(path) {
             Ok(p) => {
                 self.status = format!("Opened {}", path.display());
                 self.load(p, Some(path.into()));
@@ -224,6 +227,11 @@ impl App {
         self.request(ctx, Pending::Open(path));
     }
 
+    /// Opens the project that a panel sent.
+    pub fn open_from_panel(&mut self, ctx: &Context, project: Project) {
+        self.request(ctx, Pending::FromPanel(Box::new(project)));
+    }
+
     fn go(&mut self, ctx: &Context, p: Pending) {
         match p {
             Pending::New => self.load(Project::new("New project"), None),
@@ -232,6 +240,11 @@ impl App {
                 if let Some(path) = rfd::FileDialog::new().add_filter("RhubarbHMI project", &[EXTENSION]).pick_file() {
                     self.open_file(&path);
                 }
+            }
+            Pending::FromPanel(p) => {
+                self.status = format!("Opened \"{}\" from the panel. It is not saved on this computer yet.", p.name);
+                self.load(*p, None);
+                self.device.open = false;
             }
             Pending::Quit => {
                 self.allow_close = true;
@@ -594,8 +607,16 @@ impl App {
             }
             ui.separator();
             if ui.button("Download to panel…").clicked() {
-                self.device.open = true;
+                self.device.start(Task::Download);
             }
+            ui.menu_button("Panel", |ui| {
+                if ui.button("Open project from panel…").clicked() {
+                    self.device.start(Task::Open);
+                }
+                if ui.button("Update runtime…").clicked() {
+                    self.device.start(Task::Update);
+                }
+            });
         });
     }
 

@@ -60,6 +60,30 @@ removes everything but the project and the PIN, `--purge` those too.
 - On a Pi that also runs `plc-runtime`, both services run side by side; the PLC's own panel window belongs to the desktop
   and is not shown while the kiosk is on.
 
+### To the desktop and back
+
+A button with the function *Exit to desktop* leaves the HMI for the Pi's desktop (Raspberry Pi OS with desktop). It works
+on the panel's own screen only. The runtime goes on: other computers, alarms, trends and scripts are not interrupted.
+
+On the desktop, the window **RhubarbHMI panel** opens by itself and is in the menu. It shows the runtime's name, address,
+version, project, PLC connections and messages. Its **START**, pressed twice, shows the HMI on the whole screen again;
+**the desktop closes, with every program open on it**.
+
+After power-on the HMI is there again, unless the kiosk was switched off with `rhubarbhmi kiosk off`. Whoever can press the button can use
+the desktop: put it on a screen that not everyone reaches.
+
+### Updating the runtime from Studio
+
+*Panel ▸ Update runtime…* sends a `rhubarbhmi-runtime-<version>-….bin` (`pi-64bit`, `pi-32bit` or `pc`) and starts it. It needs
+the PIN; the HMI is away for some seconds. The project and the PIN stay.
+
+- It replaces the runtime and its web page. The kiosk, the service and the command `rhubarbhmi` change only with the
+  installer, which also takes the place of what Studio sent.
+- The new program gets no more rights than the old one. It is in `/var/lib/rhubarbhmi/runtime`. If it doesn't stay up, the
+  installed one takes over again after a few tries.
+- Version 0.1.4 and older can't be updated this way: run the installer once.
+- With `--no-scripts`, updates are off too: whoever sends a program can run anything the runtime's user can.
+
 ## RhubarbHMI Studio
 
 - **Screens**: drag objects from the toolbox to the screen, or double-click them. Drag a tag to the
@@ -67,12 +91,14 @@ removes everything but the project and the PIN, `--purge` those too.
   button's events, are on the right.
 - **HMI tags**: import them from a RhubarbPi project (the tags its `TPO_OPCUA` shows) or from an OPC
   UA server that is running. Renaming a tag, screen or connection updates everything that uses it.
-- **Problems** are listed at the bottom; click one to go there. A project with problems can't be
-  previewed or downloaded.
+- **Problems** are listed at the bottom; click one to go there. A project with problems can be
+  saved and opened, but not previewed or downloaded.
 - **Preview** (F5) runs the real runtime on this computer only. *Preview with PLC* uses the real
   values: its buttons then operate the real machine.
 - **Download to panel** sends the project to a runtime on the network, which shows it at once and
   keeps it for the next start.
+- **Panel ▸ Open project from panel…** opens the project that is stored there, with its comments and scripts. OPC UA
+  passwords and the PIN are not in it. Save it to keep it on this computer.
 
 | Keys | |
 | --- | --- |
@@ -156,7 +182,7 @@ tags["Speed_Setpoint"] = max(0, min(100, tags["Speed_Setpoint"] + step))
 - Someone who only watches starts no scripts.
 - Values change as often as the connection is read (200 ms by default). Shorter changes are missed.
 - **Scripts can do anything the runtime's user can**, and so can everyone with the panel's PIN, by
-  downloading a project. Use a long PIN (up to 12 digits), don't run the runtime as root, and use
+  downloading a project or an update. Use a long PIN (up to 12 digits), don't run the runtime as root, and use
   `--no-scripts` where scripts are not needed.
 
 ## Runtime
@@ -186,8 +212,8 @@ and waits for a download.
 ### Who may operate
 
 - **The panel itself** (a browser on the same computer, at `localhost`) always.
-- **Other computers** can watch and change screens. To operate, or to download a project, they need
-  the PIN; without a PIN set they can only watch. A login ends after 15 minutes without operation. After 5 wrong PINs,
+- **Other computers** can watch and change screens. To operate, to download or open the project, or to
+  update the runtime, they need the PIN; without a PIN set they can only watch. A login ends after 15 minutes without operation. After 5 wrong PINs,
   logins pause for 30 seconds, then twice as long each time, up to 10 minutes.
 - The page is plain HTTP: someone who can listen on the network can read the PIN and the
   project. Use it on a network you trust. Don't put a reverse proxy on the same computer that passes `localhost` as the
@@ -223,10 +249,10 @@ A tag's `node` is its OPC UA NodeId. For a RhubarbPi program with a `TPO_OPCUA`,
 | `Trend` | Numbers over time |
 | `AlarmList`, `AlarmIndicator` | The project's `alarms` |
 
-Actions: `set_bit`, `reset_bit`, `invert_bit`, `set_value`, `run_script`, `change_screen`.
+Actions: `set_bit`, `reset_bit`, `invert_bit`, `set_value`, `run_script`, `change_screen`, `exit_to_desktop`.
 
-This version writes format 3 (2 added scripts and animations; 3 alarms and the objects from `Gauge`
-on) and reads all of them. Older runtimes refuse it instead of leaving those out: update the runtime on the
+This version writes format 4 (2 added scripts and animations; 3 alarms and the objects from `Gauge`
+on; 4 `exit_to_desktop`) and reads all of them. Older runtimes refuse it instead of leaving those out: update the runtime on the
 panel together with Studio.
 
 A value the PLC doesn't deliver shows as `#####` or `?`, never as an old value.
@@ -247,6 +273,7 @@ sudo apt install mingw-w64 nsis
 | File | Installs |
 | --- | --- |
 | `rhubarbhmi-<version>-raspberry-pi.run` | Runtime and kiosk on a Raspberry Pi, or a PC with Debian |
+| `rhubarbhmi-runtime-<version>-….bin` | The runtime alone, for *Update runtime…* in Studio |
 | `rhubarbhmi-runtime_…deb`, `rhubarbhmi-kiosk_…deb` | The same as packages |
 | `rhubarbhmi-studio-<version>-linux-x86_64.run` | Studio for you only, without root; `--system` with sudo for everyone, `--uninstall` removes it |
 | `rhubarbhmi-studio_<version>_amd64.deb` | Studio on Debian 13, Ubuntu 24.04, Mint 22 or newer |

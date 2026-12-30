@@ -2,8 +2,10 @@
 
 use crate::access::Access;
 use crate::link::{Kept, Link, Writer};
+use crate::screen::Screen as Display;
 use crate::scripts::{self, Scripts};
 use crate::store::Store;
+use crate::update::{self, Updates};
 use crate::web::{self, App};
 use anyhow::Context;
 use hmi_core::{Kind, Object, Panel, Project, Screen, Text};
@@ -50,6 +52,12 @@ pub struct Server {
     /// How many pages of the panel's own browser are drawing; a kiosk whose browser died or
     /// froze has none.
     pub(crate) panels: Arc<AtomicUsize>,
+    pub(crate) display: Display,
+    updates: Option<Updates>,
+    /// The program is to start again, as the update.
+    restart: CancellationToken,
+    /// When it started: tells that it started again.
+    started: String,
 }
 
 struct Links {
@@ -57,6 +65,8 @@ struct Links {
     /// Each ends with its server's URL and the release writes it still holds.
     tasks: JoinSet<(String, Vec<Kept>)>,
 }
+
+const NO_UPDATES: &str = "This runtime takes no updates: it was started with a fixed project or without scripts.";
 
 /// The project downloaded last.
 pub fn stored_project(data: &Path) -> PathBuf {
@@ -88,18 +98,48 @@ impl Server {
         let access = Arc::new(Access::new(settings.pin.clone()));
         let (app, links) = run(&settings, &settings.passwords, &access, project, values, Vec::new())?;
         let passwords = RwLock::new(settings.passwords.clone());
-        Ok(Arc::new(Server { settings, passwords, access, app: RwLock::new(app), links: Mutex::new(links), panels: Arc::default() }))
+        // Whoever may send a program can run anything here, as with scripts.
+        let updates = cfg!(unix) && settings.downloads && !settings.preview && settings.python.is_some();
+        let updates = updates.then(|| Updates::new(&settings.data));
+        let started = app.run_id.clone();
+        Ok(Arc::new(Server {
+            settings,
+            passwords,
+            access,
+            app: RwLock::new(app),
+            links: Mutex::new(links),
+            panels: Arc::default(),
+            display: Display::new(),
+            updates,
+            restart: CancellationToken::new(),
+            started,
+        }))
     }
 
-    /// Answers browsers until `stop`, then stops the project.
+    /// Answers browsers until `stop` or an update, then stops the project.
     pub async fn serve(self: Arc<Self>, listener: tokio::net::TcpListener, stop: CancellationToken) -> anyhow::Result<()> {
         let service = web::router(self.clone()).into_make_service_with_connect_info::<SocketAddr>();
         let result = tokio::select! {
             r = async { axum::serve(listener, service).await } => r.context("the web server failed"),
-            _ = stop.cancelled() => Ok(()),
+            _ = stop.cancelled() => {
+                // Stopped by somebody, not broken
+                self.updates.iter().for_each(Updates::proven);
+                Ok(())
+            }
+            _ = self.restart.cancelled() => Ok(()),
+            _ = async {
+                tokio::time::sleep(update::PROVEN).await;
+                self.updates.iter().for_each(Updates::proven);
+                std::future::pending::<()>().await
+            } => Ok(()),
         };
         self.stop_project(&mut *self.links.lock().await).await;
         result
+    }
+
+    /// Whether it stopped for an update: [`update::restart`] is next.
+    pub fn updated(&self) -> bool {
+        self.restart.is_cancelled()
     }
 
     /// Replaces the running project; open pages load the new one.
@@ -159,19 +199,57 @@ impl Server {
             "downloads": self.settings.downloads, "pin": self.access.has_pin(),
             "scripts": app.scripts.problem(),
             "panel": self.panels.load(Ordering::Relaxed) > 0,
+            "updates": self.updates.is_some(), "processor": std::env::consts::ARCH, "started": self.started,
         })
     }
 
-    pub(crate) async fn download(&self, project: &str, pin: &str, panel: bool) -> Result<(), String> {
-        if !self.settings.downloads {
-            return Err("This runtime was started with a fixed project. Start it without one to download.".into());
-        }
+    /// Whether a request of Studio's may go on: on the panel always, else with the PIN.
+    pub(crate) fn authorize(&self, pin: &str, panel: bool) -> Result<(), String> {
         if !panel {
             if !self.access.has_pin() {
                 return Err("No PIN is set on the panel. Set one there first: sudo rhubarbhmi pin".into());
             }
             let login = self.access.login(pin)?;
             self.access.logout(&login);
+        }
+        Ok(())
+    }
+
+    /// The project as it was downloaded, also one that this version can't use.
+    pub(crate) fn upload(&self) -> Result<Value, String> {
+        if !self.settings.downloads {
+            return serde_json::to_value(&self.app().project).map_err(|e| e.to_string());
+        }
+        let path = stored_project(&self.settings.data);
+        if !path.exists() {
+            return Err("There is no project on the panel yet.".into());
+        }
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("The panel can't read its project: {e}"))?;
+        serde_json::from_str(&text).map_err(|_| "The project on the panel is damaged.".into())
+    }
+
+    /// Takes a new version of this program and starts it. Returns its version.
+    pub(crate) async fn update(self: &Arc<Self>, program: Vec<u8>) -> Result<String, String> {
+        let server = self.clone();
+        let install = move || server.updates.as_ref().ok_or(NO_UPDATES)?.install(&program);
+        let version = tokio::task::spawn_blocking(install).await.map_err(|e| e.to_string())??;
+        log::info!("update to version {version}: starting again");
+        let restart = self.restart.clone();
+        tokio::spawn(async move {
+            // The answer goes out first
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            restart.cancel();
+        });
+        Ok(version)
+    }
+
+    pub(crate) fn takes_updates(&self) -> Result<(), String> {
+        self.updates.as_ref().map(|_| ()).ok_or(NO_UPDATES.into())
+    }
+
+    pub(crate) async fn download(&self, project: &str) -> Result<(), String> {
+        if !self.settings.downloads {
+            return Err("This runtime was started with a fixed project. Start it without one to download.".into());
         }
         let project = Project::from_json(project)?;
         project.save(&stored_project(&self.settings.data))?;

@@ -2,7 +2,8 @@
 # Builds the installers into target/installer/, on a Linux PC:
 #
 #   pi        rhubarbhmi-<version>-raspberry-pi.run   the runtime and the kiosk, for 64-bit and
-#             32-bit Raspberry Pi OS and Debian PCs; the .deb packages in it lie beside it
+#             32-bit Raspberry Pi OS and Debian PCs; the .deb packages in it lie beside it, and
+#             rhubarbhmi-runtime-<version>-….bin for "Update runtime" in Studio
 #   linux     rhubarbhmi-studio-<version>-linux-x86_64.run and rhubarbhmi-studio_<version>_amd64.deb
 #   windows   rhubarbhmi-studio-<version>-windows-x86_64-setup.exe and .zip
 #
@@ -26,7 +27,7 @@ for a in "$@"; do
     case "$a" in
         --no-build) build=0 ;;
         pi|linux|windows) parts="$parts $a" ;;
-        *) sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
 done
 [ -n "$parts" ] || parts="pi linux windows"
@@ -89,6 +90,9 @@ pi() {
         need "$bin"
         d="$work/runtime-$arch"
         install -D -m 755 "$bin" "$d/usr/bin/rhubarbhmi-runtime"
+        case "$arch" in arm64) for=pi-64bit ;; armhf) for=pi-32bit ;; *) for=pc ;; esac
+        install -m 644 "$bin" "$OUT/rhubarbhmi-runtime-$version-$for.bin"
+        echo "$OUT/rhubarbhmi-runtime-$version-$for.bin"
         install -m 755 "$PKG/pi/runtime/rhubarbhmi" "$d/usr/bin/rhubarbhmi"
         install -D -m 644 "$PKG/pi/runtime/rhubarbhmi.service" "$d/usr/lib/systemd/system/rhubarbhmi.service"
         install -D -m 644 "$PKG/pi/runtime/sysusers.conf" "$d/usr/lib/sysusers.d/rhubarbhmi.conf"
@@ -117,14 +121,23 @@ X
     done
 
     d="$work/kiosk"
-    for s in start session; do install -D -m 755 "$PKG/pi/kiosk/$s" "$d/usr/lib/rhubarbhmi-kiosk/$s"; done
-    install -D -m 644 "$PKG/pi/kiosk/rhubarbhmi-kiosk.service" "$d/usr/lib/systemd/system/rhubarbhmi-kiosk.service"
+    for s in start session switch panel; do install -D -m 755 "$PKG/pi/kiosk/$s" "$d/usr/lib/rhubarbhmi-kiosk/$s"; done
+    for u in rhubarbhmi-kiosk.service rhubarbhmi-screen.path rhubarbhmi-screen.service; do
+        install -D -m 644 "$PKG/pi/kiosk/$u" "$d/usr/lib/systemd/system/$u"
+    done
+    # In the desktop's menu, and open when the desktop starts
+    for f in usr/share/applications etc/xdg/autostart; do
+        install -D -m 644 "$PKG/pi/kiosk/rhubarbhmi-panel.desktop" "$d/$f/rhubarbhmi-panel.desktop"
+    done
+    for size in 48 128; do
+        install -D -m 644 "$PKG/linux/icons/$size.png" "$d/usr/share/icons/hicolor/${size}x$size/apps/rhubarbhmi-panel.png"
+    done
     install -D -m 644 "$PKG/pi/kiosk/sysusers.conf" "$d/usr/lib/sysusers.d/rhubarbhmi-kiosk.conf"
     install -D -m 644 "$PKG/pi/kiosk/rhubarbhmi-kiosk.conf" "$d/etc/rhubarbhmi-kiosk.conf"
     install -D -m 644 LICENSE "$d/usr/share/doc/rhubarbhmi-kiosk/copyright"
     mkdir -p "$d/DEBIAN"
     for s in postinst prerm postrm; do install -m 755 "$PKG/pi/kiosk/$s" "$d/DEBIAN/$s"; done
-    echo /etc/rhubarbhmi-kiosk.conf > "$d/DEBIAN/conffiles"
+    printf '%s\n' /etc/rhubarbhmi-kiosk.conf /etc/xdg/autostart/rhubarbhmi-panel.desktop > "$d/DEBIAN/conffiles"
     cat > "$d/DEBIAN/control" <<X
 Package: rhubarbhmi-kiosk
 Version: $version
@@ -136,7 +149,8 @@ Priority: optional
 Homepage: $HOMEPAGE
 Description: RhubarbHMI on this computer's own screen, from power-on
  Shows the screens of the RhubarbHMI runtime in a full-screen browser instead of
- a desktop. "sudo rhubarbhmi kiosk on" turns it on.
+ a desktop. "sudo rhubarbhmi kiosk on" turns it on. On the desktop, a window
+ shows the state of the runtime and starts the HMI.
 X
     cp "$(deb "$d")" "$all/"
     install -m 755 "$PKG/pi/install.sh" "$all/install.sh"
@@ -213,4 +227,4 @@ windows() {
 
 for p in $parts; do "$p"; done
 cd "$OUT"
-sha256sum -- *.deb *.run *.exe *.zip 2>/dev/null > SHA256SUMS || true
+sha256sum -- *.deb *.run *.bin *.exe *.zip 2>/dev/null > SHA256SUMS || true

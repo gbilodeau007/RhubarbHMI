@@ -11,7 +11,7 @@ pub const EXTENSION: &str = "hmiproj";
 
 /// The format this version writes, and the newest it reads. 2 added scripts and
 /// animations, 3 alarms and more objects.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
@@ -366,6 +366,8 @@ pub enum Action {
     ChangeScreen { screen: String },
     /// Starts it; the next action doesn't wait for its end.
     RunScript { script: String },
+    /// Leaves the HMI for the desktop of the panel's computer.
+    ExitToDesktop,
 }
 
 impl Action {
@@ -381,7 +383,7 @@ impl Action {
             | Action::ResetBit { tag }
             | Action::InvertBit { tag }
             | Action::SetValue { tag, .. } => Some(tag),
-            Action::ChangeScreen { .. } | Action::RunScript { .. } => None,
+            Action::ChangeScreen { .. } | Action::RunScript { .. } | Action::ExitToDesktop => None,
         }
     }
 }
@@ -678,6 +680,13 @@ impl Project {
 
     /// Reads a project from JSON and checks it. The error lists every problem found.
     pub fn from_json(text: &str) -> Result<Project, String> {
+        let p = Project::unchecked(text)?;
+        let problems = p.validate();
+        if problems.is_empty() { Ok(p) } else { Err(problems.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("\n")) }
+    }
+
+    /// Reads a project that may be unfinished: for the IDE, which shows its problems.
+    pub fn unchecked(text: &str) -> Result<Project, String> {
         // The version first: a newer format may not parse at all.
         #[derive(Deserialize)]
         struct Version {
@@ -692,13 +701,16 @@ impl Project {
         }
         let mut p: Project = serde_json::from_str(text).map_err(|e| format!("cannot read the project: {e}"))?;
         p.format_version = FORMAT_VERSION;
-        let problems = p.validate();
-        if problems.is_empty() { Ok(p) } else { Err(problems.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("\n")) }
+        Ok(p)
     }
 
     pub fn load(path: &Path) -> Result<Project, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        Project::from_json(&text)
+        Project::from_json(&read(path)?)
+    }
+
+    /// Loads a project that may be unfinished.
+    pub fn load_unchecked(path: &Path) -> Result<Project, String> {
+        Project::unchecked(&read(path)?)
     }
 
     pub fn to_json(&self) -> String {
@@ -734,6 +746,10 @@ impl Project {
     pub fn tag_index(&self, name: &str) -> Option<usize> {
         self.tags.iter().position(|t| t.name == name)
     }
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }
 
 impl Screen {
@@ -847,7 +863,7 @@ impl Action {
             | Action::ResetBit { tag }
             | Action::InvertBit { tag }
             | Action::SetValue { tag, .. } => Some(tag),
-            Action::ChangeScreen { .. } | Action::RunScript { .. } => None,
+            Action::ChangeScreen { .. } | Action::RunScript { .. } | Action::ExitToDesktop => None,
         }
     }
 }

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Opens the operator window on the desktop: the runtime's state, and START for the HMI.
+set -u
+RHUBARBHMI_PORT=8080
+. /etc/rhubarbhmi.conf
+URL="http://localhost:$RHUBARBHMI_PORT"
+
+# Chromium would show an error page if it came first
+until curl -fsS -m 3 -o /dev/null "$URL/device.json" 2>/dev/null; do sleep 1; done
+
+chromium=$(command -v chromium || command -v chromium-browser)
+exec "$chromium" --app="$URL/panel" --window-size=480,680 --no-first-run --password-store=basic

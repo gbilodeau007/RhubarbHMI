@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RhubarbHMI panel
+Comment=State of the HMI runtime, and START for the HMI on the whole screen
+Exec=/usr/lib/rhubarbhmi-kiosk/panel
+Icon=rhubarbhmi-panel
+Terminal=false
+Categories=Utility;

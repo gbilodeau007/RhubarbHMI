@@ -6,9 +6,13 @@ mod alarms;
 mod history;
 pub mod scripts;
 mod link;
+pub mod messages;
+mod operator;
+mod screen;
 pub mod server;
 mod sim;
 mod store;
+pub mod update;
 mod web;
 
 pub use server::{Server, Settings, Values};

@@ -59,7 +59,8 @@ impl Canvas {
     pub fn show(&mut self, ui: &mut Ui, project: &mut Project, screen: usize, selection: &mut Vec<String>) -> Response {
         let area = ui.available_rect_before_wrap();
         let r = ui.allocate_rect(area, Sense::click_and_drag());
-        let size = vec2(project.panel.width as f32, project.panel.height as f32);
+        // Not 0, which a file can have
+        let size = vec2(project.panel.width.max(1) as f32, project.panel.height.max(1) as f32);
         self.navigate(ui, &r, area, size);
         let fit = ((area.width() - 32.0) / size.x).min((area.height() - 32.0) / size.y).max(0.05);
         let zoom = self.zoom.unwrap_or(fit);

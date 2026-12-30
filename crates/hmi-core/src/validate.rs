@@ -81,6 +81,8 @@ impl Project {
             for a in &s.on_open {
                 match a {
                     Action::ChangeScreen { .. } => add(&at, "opening a screen can't change to another one".into()),
+                    // The panel would never show it
+                    Action::ExitToDesktop => add(&at, "opening a screen can't exit to the desktop".into()),
                     a => self.check_action(a).err().into_iter().for_each(|e| add(&at, e)),
                 }
             }
@@ -260,7 +262,7 @@ impl Project {
             Action::ChangeScreen { screen } if self.screen(screen).is_none() => {
                 Err(if screen.is_empty() { "no screen is set".into() } else { format!("there is no screen '{screen}'") })
             }
-            Action::ChangeScreen { .. } => Ok(()),
+            Action::ChangeScreen { .. } | Action::ExitToDesktop => Ok(()),
             Action::RunScript { script } if !self.scripts.iter().any(|s| s.name == *script) => {
                 Err(if script.is_empty() { "no script is set".into() } else { format!("there is no script '{script}'") })
             }
@@ -294,6 +296,17 @@ mod tests {
         let p = Project::from_json(DEMO).unwrap();
         let again = Project::from_json(&p.to_json()).unwrap();
         assert_eq!(p.to_json(), again.to_json());
+    }
+
+    #[test]
+    fn an_unfinished_project_can_be_read() {
+        let mut p = Project::from_json(DEMO).unwrap();
+        let lamp = Object { name: "New_lamp".into(), x: 0.0, y: 0.0, width: 40.0, height: 40.0, animations: Default::default(), kind: Kind::Lamp(Default::default()) };
+        p.screens[0].objects.push(lamp);
+        let text = p.to_json();
+        assert!(Project::from_json(&text).unwrap_err().contains("New_lamp: no tag is set"));
+        assert_eq!(Project::unchecked(&text).unwrap(), p);
+        assert!(Project::unchecked("{}").is_err());
     }
 
     #[test]

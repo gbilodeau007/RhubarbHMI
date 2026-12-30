@@ -12,6 +12,8 @@ EnvironmentFile=/etc/rhubarbhmi.conf
 ExecStart=/usr/bin/rhubarbhmi-runtime --data /var/lib/rhubarbhmi --port ${RHUBARBHMI_PORT} $RHUBARBHMI_ARGS
 StateDirectory=rhubarbhmi
 StateDirectoryMode=0700
+# For its requests to show the desktop or the HMI
+RuntimeDirectory=rhubarbhmi
 Restart=always
 RestartSec=2
 # It releases the buttons that are down and lets scripts finish before it ends.

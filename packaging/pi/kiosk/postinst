@@ -2,8 +2,10 @@
 set -e
 if [ "$1" = configure ]; then
     systemd-sysusers rhubarbhmi-kiosk.conf
+    systemctl enable --quiet rhubarbhmi-screen.path
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
+        systemctl start rhubarbhmi-screen.path
         systemctl try-restart rhubarbhmi-kiosk.service
     fi
     if [ -z "$2" ]; then

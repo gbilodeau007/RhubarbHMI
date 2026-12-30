@@ -8,9 +8,13 @@ use crate::access::{Access, is_panel};
 use crate::history::History;
 use crate::link::{Op, WriteError, Writer};
 use crate::scripts::{Event, Scripts};
+use crate::operator;
+use crate::screen::Show;
 use crate::server::Server;
+use crate::update;
 use crate::store::Store;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -23,7 +27,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast};
 use tokio::time::{Instant, timeout};
@@ -121,7 +125,7 @@ impl App {
             Action::SetValue { value, .. } => {
                 Op::Set(self.project.tags[i].data_type.parse_value(value).map_err(WriteError::Refused)?)
             }
-            Action::ChangeScreen { .. } | Action::RunScript { .. } => return Ok(()),
+            Action::ChangeScreen { .. } | Action::RunScript { .. } | Action::ExitToDesktop => return Ok(()),
         };
         self.writers[i].write(i, op, keep).await
     }
@@ -172,11 +176,14 @@ pub fn router(server: Arc<Server>) -> Router {
             file("application/json", s.info().to_string()).await
         }))
         .route("/download", post(download).layer(DefaultBodyLimit::max(32 << 20)))
+        .route("/upload", post(upload))
+        .route("/update", post(install_update))
         .route("/ws", get(ws))
+        .merge(operator::routes())
         .with_state(server)
 }
 
-async fn file(kind: &'static str, body: impl IntoResponse) -> Response {
+pub(crate) async fn file(kind: &'static str, body: impl IntoResponse) -> Response {
     let mut r = body.into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
@@ -195,6 +202,75 @@ struct Download {
     project: Value,
 }
 
+/// Whether a request comes from the panel's own computer.
+pub(crate) fn from_panel(peer: SocketAddr, headers: &HeaderMap) -> bool {
+    is_panel(peer.ip(), headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default())
+}
+
+/// Not from web pages: this header is one that a page of another site can't send.
+fn from_studio(headers: &HeaderMap) -> Result<(), Response> {
+    if headers.contains_key(header::ORIGIN) || !headers.contains_key("x-rhubarbhmi") {
+        return Err((StatusCode::FORBIDDEN, "only for RhubarbHMI Studio").into_response());
+    }
+    Ok(())
+}
+
+fn pin(headers: &HeaderMap) -> &str {
+    headers.get("x-rhubarbhmi-pin").and_then(|v| v.to_str().ok()).unwrap_or_default()
+}
+
+/// Gives the IDE the stored project: `{"project": …}` or `{"error": text}`.
+async fn upload(State(server): State<Arc<Server>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    if let Err(r) = from_studio(&headers) {
+        return r;
+    }
+    let result = server.authorize(pin(&headers), from_panel(peer, &headers)).and_then(|()| server.upload());
+    let answer = match result {
+        Ok(p) => json!({ "project": p }),
+        Err(e) => {
+            log::warn!("opening the project from {peer} refused: {e}");
+            json!({ "error": e })
+        }
+    };
+    file("application/json", answer.to_string()).await
+}
+
+/// Takes a new version of the runtime: `{"version": text}` or `{"error": text}`.
+async fn install_update(State(server): State<Arc<Server>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, body: Body) -> Response {
+    if let Err(r) = from_studio(&headers) {
+        return r;
+    }
+    // All checks before the file is read
+    let allowed = server.takes_updates().and_then(|()| server.authorize(pin(&headers), from_panel(peer, &headers)));
+    let result = match allowed {
+        Err(e) => {
+            // Read all the same: Studio looks at the answer only after it sent everything
+            let mut rest = body.into_data_stream();
+            let mut left = update::MAX_SIZE;
+            while let Some(Ok(part)) = rest.next().await
+                && left > 0
+            {
+                left = left.saturating_sub(part.len());
+            }
+            Err(e)
+        }
+        Ok(()) => match to_bytes(body, update::MAX_SIZE).await {
+            Err(_) => Err("The update did not arrive complete.".into()),
+            Ok(program) => tokio::spawn(async move { server.update(program.into()).await })
+                .await
+                .unwrap_or_else(|_| Err("The runtime failed on this update.".into())),
+        },
+    };
+    let answer = match result {
+        Ok(v) => json!({ "version": v }),
+        Err(e) => {
+            log::warn!("update from {peer} refused: {e}");
+            json!({ "error": e })
+        }
+    };
+    file("application/json", answer.to_string()).await
+}
+
 /// Takes a project from the IDE and runs it. The answer is `{"error": text or null}`.
 async fn download(
     State(server): State<Arc<Server>>,
@@ -202,16 +278,15 @@ async fn download(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    // Not from web pages: this header is one that a page of another site can't send.
-    if headers.contains_key(header::ORIGIN) || !headers.contains_key("x-rhubarbhmi") {
-        return (StatusCode::FORBIDDEN, "only for RhubarbHMI Studio").into_response();
+    if let Err(r) = from_studio(&headers) {
+        return r;
     }
-    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let panel = is_panel(peer.ip(), host);
+    let panel = from_panel(peer, &headers);
     // In a task: it must not end halfway if the IDE goes away.
     let result = tokio::spawn(async move {
         let d: Download = serde_json::from_str(&body).map_err(|e| format!("The download is damaged: {e}"))?;
-        server.download(&d.project.to_string(), &d.pin, panel).await
+        server.authorize(&d.pin, panel)?;
+        server.download(&d.project.to_string()).await
     })
     .await
     .unwrap_or_else(|_| Err("The runtime failed on this project.".into()));
@@ -243,7 +318,7 @@ async fn ws(
         log::info!("browser {peer} connected{}", if panel { " (the panel)" } else { "" });
         let (out, mut input) = socket.split();
         let id = app.next_browser.fetch_add(1, Ordering::Relaxed);
-        let mut b = Browser { id, app, out, panel, login: None, down: Vec::new(), trends: Vec::new(), heard: Instant::now(), drew: None, panels: server.panels.clone() };
+        let mut b = Browser { id, app, out, panel, login: None, down: Vec::new(), trends: Vec::new(), heard: Instant::now(), drew: None, server };
         b.serve(&mut input).await;
         b.drawing(false);
         b.release_all().await;
@@ -296,8 +371,8 @@ struct Browser {
     heard: Instant,
     /// When the page last said that it draws.
     drew: Option<Instant>,
-    /// The server's count of the panel's pages that draw.
-    panels: Arc<AtomicUsize>,
+    /// Counts the panel's pages that draw, and switches its screen.
+    server: Arc<Server>,
 }
 
 impl Browser {
@@ -381,9 +456,9 @@ impl Browser {
     fn drawing(&mut self, on: bool) {
         if self.panel && on != self.drew.is_some() {
             if on {
-                self.panels.fetch_add(1, Ordering::Relaxed);
+                self.server.panels.fetch_add(1, Ordering::Relaxed);
             } else {
-                self.panels.fetch_sub(1, Ordering::Relaxed);
+                self.server.panels.fetch_sub(1, Ordering::Relaxed);
             }
         }
         self.drew = on.then(Instant::now);
@@ -520,6 +595,14 @@ impl Browser {
                 acted = true;
                 continue;
             }
+            if *a == Action::ExitToDesktop {
+                acted = true;
+                if let Err(e) = self.exit() {
+                    self.notice(&e).await?;
+                    break;
+                }
+                continue;
+            }
             match self.app.act(a, false, event, self.id).await {
                 Ok(()) => acted = true,
                 Err(e) => {
@@ -540,12 +623,27 @@ impl Browser {
         for a in app.button(&d.screen, &d.object).into_iter().flat_map(|b| &b.on_release) {
             if let Action::ChangeScreen { screen } = a {
                 let _ = self.send(json!({ "type": "screen", "screen": screen })).await;
+            } else if *a == Action::ExitToDesktop {
+                if let Err(e) = self.exit() {
+                    let _ = self.notice(&e).await;
+                }
             } else if let Err(e) = app.act(a, true, &event, self.id).await {
                 log::warn!("release of {} on {}: {e}", d.object, d.screen);
                 result = Err(e);
             }
         }
         result
+    }
+
+    /// Leaves the HMI for the desktop, on the panel's own screen only.
+    fn exit(&self) -> Result<(), String> {
+        if self.app.note.is_some() {
+            return Err("On the panel, this goes to the desktop.".into());
+        }
+        if !self.panel {
+            return Err("This works only on the panel itself.".into());
+        }
+        self.server.display.show(Show::Desktop)
     }
 
     async fn release_all(&mut self) {

@@ -1,0 +1,9 @@
+[Unit]
+Description=RhubarbHMI: requests to show the desktop or the HMI
+Documentation=https://github.com/gbilodeau007/RhubarbHMI
+
+[Path]
+PathExistsGlob=/run/rhubarbhmi/show-*
+
+[Install]
+WantedBy=paths.target

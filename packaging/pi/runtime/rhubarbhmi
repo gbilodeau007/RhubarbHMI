@@ -61,7 +61,7 @@ password)
     ;;
 log)
     need_root log
-    exec journalctl -u rhubarbhmi.service -u "$KIOSK" -n 200 --no-pager
+    exec journalctl -u rhubarbhmi.service -u "$KIOSK" -u rhubarbhmi-screen.service -n 200 --no-pager
     ;;
 restart)
     need_root restart

@@ -250,6 +250,35 @@ if [ $boots = 1 ]; then
     runs "after a restart"
 fi
 
+if [ $boots = 1 ]; then
+    step "Change between the HMI and the desktop"
+    # There is neither a desktop nor a screen: a service that only sleeps is the desktop, and the
+    # kiosk counts as started when systemd tries it.
+    pi 'printf "[Service]\nExecStart=/bin/sleep infinity\n" > /etc/systemd/system/display-manager.service && systemctl daemon-reload'
+    [ "$(systemctl -M pi is-active rhubarbhmi-screen.path)" = active ] || fail "Nothing waits for the requests"
+    state() { systemctl -M pi show -P ActiveState "$1"; }
+    pi 'systemctl start rhubarbhmi-kiosk' || true
+    pi 'runuser -u rhubarbhmi -- touch /run/rhubarbhmi/show-desktop'
+    sleep 5
+    echo "desktop: $(state display-manager), kiosk: $(state rhubarbhmi-kiosk)"
+    { [ "$(state display-manager)" = active ] && [ "$(state rhubarbhmi-kiosk)" = inactive ]; } || fail "The desktop does not come"
+    pi 'runuser -u rhubarbhmi -- touch /run/rhubarbhmi/show-hmi'
+    sleep 5
+    echo "desktop: $(state display-manager), kiosk: $(state rhubarbhmi-kiosk)"
+    { [ "$(state display-manager)" = inactive ] && [ "$(state rhubarbhmi-kiosk)" != inactive ]; } || fail "The HMI does not come back"
+    pi 'systemctl stop rhubarbhmi-kiosk; rm /etc/systemd/system/display-manager.service; systemctl daemon-reload'
+    echo "PASS to the desktop and back"
+
+    step "Update from Studio"
+    before=$(ask started)
+    answer=$(curl -sS -m 120 -H 'X-RhubarbHMI: 1' -H "X-RhubarbHMI-PIN: $pin" --data-binary "@$root/usr/bin/rhubarbhmi-runtime" "http://$ip:$port/update")
+    case "$answer" in *'"version"'*) ;; *) fail "The update failed: $answer" ;; esac
+    for _ in $(seq 30); do sleep 1; [ "$(ask started)" = "$before" ] || break; done
+    [ "$(ask started)" != "$before" ] || fail "The update does not start"
+    pi 'readlink /proc/$(systemctl show -P MainPID rhubarbhmi)/exe' | grep -q '^/var/lib/rhubarbhmi/runtime/' || fail "The installed runtime still runs"
+    runs "after an update from Studio"
+fi
+
 step "Update"
 stop_by_hand
 pi 'sh /root/installer.run' > "$shots/update.log" 2>&1 < /dev/null || { tail -40 "$shots/update.log"; fail "The update failed"; }

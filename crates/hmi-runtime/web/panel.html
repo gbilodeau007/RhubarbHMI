@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rhubarb HMI</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<main id="panel">
+<header>RHUBARB HMI</header>
+<dl>
+<dt>HMI Name:</dt><dd id="name">–</dd>
+<dt>HMI Address:</dt><dd id="address">–</dd>
+<dt>HMI Type:</dt><dd id="type">–</dd>
+<dt>Runtime Version:</dt><dd id="version">–</dd>
+<dt>Project Name:</dt><dd id="project">–</dd>
+<dt>PLC:</dt><dd id="links">–</dd>
+</dl>
+<div id="alert" role="alert" hidden></div>
+<section id="controls" aria-label="Start">
+<button id="start" disabled><span>START</span><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M10 6 54 30 10 54Z"/></svg><small id="note"></small></button>
+</section>
+<h2>HMI Messages</h2>
+<ul id="msgs"></ul>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>

@@ -388,7 +388,7 @@ fn events(ui: &mut Ui, b: &mut hmi_core::Button, project: &Project) {
     }
 }
 
-const FUNCTIONS: [&str; 6] = ["Set bit", "Reset bit", "Invert bit", "Set value", "Run script", "Change screen"];
+const FUNCTIONS: [&str; 7] = ["Set bit", "Reset bit", "Invert bit", "Set value", "Run script", "Change screen", "Exit to desktop"];
 
 fn function(i: usize, tag: String) -> Action {
     match i {
@@ -397,13 +397,14 @@ fn function(i: usize, tag: String) -> Action {
         2 => Action::InvertBit { tag },
         3 => Action::SetValue { tag, value: "0".into() },
         4 => Action::RunScript { script: String::new() },
-        _ => Action::ChangeScreen { screen: String::new() },
+        5 => Action::ChangeScreen { screen: String::new() },
+        _ => Action::ExitToDesktop,
     }
 }
 
-/// `screens`: whether they may change the screen.
+/// `screens`: whether they may leave the screen.
 fn actions(ui: &mut Ui, list: &mut Vec<Action>, project: &Project, screens: bool) {
-    let functions = &FUNCTIONS[..if screens { 6 } else { 5 }];
+    let functions = &FUNCTIONS[..if screens { 7 } else { 5 }];
     let mut remove = None;
     for (i, a) in list.iter_mut().enumerate() {
         ui.push_id(i, |ui| {
@@ -416,6 +417,7 @@ fn actions(ui: &mut Ui, list: &mut Vec<Action>, project: &Project, screens: bool
                         Action::SetValue { .. } => 3,
                         Action::RunScript { .. } => 4,
                         Action::ChangeScreen { .. } => 5,
+                        Action::ExitToDesktop => 6,
                     };
                     let mut f = now;
                     egui::ComboBox::from_id_salt("function").selected_text(FUNCTIONS[f]).width(130.0).show_ui(ui, |ui| {
@@ -464,6 +466,7 @@ fn actions(ui: &mut Ui, list: &mut Vec<Action>, project: &Project, screens: bool
                                 }
                             });
                     }
+                    Action::ExitToDesktop => drop(ui.weak("On the panel's own screen. The RhubarbHMI window there starts the HMI again.")),
                     _ => {}
                 }
             });

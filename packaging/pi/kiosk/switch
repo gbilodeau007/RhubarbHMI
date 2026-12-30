@@ -1,0 +1,33 @@
+#!/bin/sh
+# Changes what this computer's screen shows, as the runtime asked: the desktop or the HMI.
+# The runtime has no rights to do it and leaves an empty file; rhubarbhmi-screen.path starts
+# this. It only looks at the files' names. It lasts until the next power-on, which shows what
+# "rhubarbhmi kiosk on" or "off" chose.
+set -eu
+REQUESTS=/run/rhubarbhmi
+KIOSK=rhubarbhmi-kiosk.service
+DESKTOP=display-manager.service
+
+want=""
+for w in desktop hmi; do
+    if [ -e "$REQUESTS/show-$w" ]; then
+        rm -f "$REQUESTS/show-$w"
+        want=$w
+    fi
+done
+
+case "$want" in
+desktop)
+    echo "Going to the desktop."
+    # They exclude each other: this also ends the kiosk
+    if ! systemctl start "$DESKTOP"; then
+        echo "The desktop does not start: back to the HMI." >&2
+        systemctl start "$KIOSK"
+    fi
+    ;;
+hmi)
+    echo "Starting the HMI on the screen."
+    # The kiosk itself is tried again and again (Restart=always)
+    systemctl start "$KIOSK" || true
+    ;;
+esac

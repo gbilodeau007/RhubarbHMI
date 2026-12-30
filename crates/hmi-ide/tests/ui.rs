@@ -5,6 +5,7 @@ use egui::{Key, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use hmi_core::{Action, Kind, PlcType, Project, Tag};
 use hmi_ide::app::{App, Page, Tab};
+use hmi_ide::device;
 use hmi_runtime::{Server, Settings, Values};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -295,6 +296,147 @@ fn download_to_a_panel() {
     until(&mut h, "the panel's answer", |h| h.query_by_label("same as this project").is_some());
     shot(&mut h, "downloaded");
     assert_eq!(Project::load(&data.join("project.hmiproj")).unwrap(), h.state().project);
+}
+
+/// Every object as it comes from the toolbox, and a button whose functions are not filled in.
+fn unfinished() -> Project {
+    let mut h = window("unfinished-make");
+    let i = h.state().screen().unwrap();
+    let kinds: Vec<Kind> = vec![
+        Kind::Lamp(Default::default()),
+        Kind::IoField(Default::default()),
+        Kind::Bar(hmi_core::Bar { min: 5.0, max: 5.0, ..Default::default() }),
+        Kind::Gauge(hmi_core::Gauge { min: 5.0, max: 5.0, color: "blue".into(), ..Default::default() }),
+        Kind::Slider(Default::default()),
+        Kind::Switch(Default::default()),
+        Kind::Trend(hmi_core::Trend { min: 1.0, max: 1.0, ..Default::default() }),
+        Kind::AlarmIndicator(Default::default()),
+        Kind::Button(hmi_core::Button {
+            on_press: vec![Action::SetBit { tag: String::new() }, Action::SetValue { tag: String::new(), value: String::new() }],
+            on_click: vec![Action::ChangeScreen { screen: String::new() }, Action::RunScript { script: String::new() }, Action::ExitToDesktop],
+            ..Default::default()
+        }),
+    ];
+    for (n, kind) in kinds.into_iter().enumerate() {
+        let o = hmi_core::Object { name: format!("New_{n}"), x: 130.0 * n as f64, y: 50.0, width: 120.0, height: 120.0, animations: Default::default(), kind };
+        h.state_mut().project.screens[i].objects.push(o);
+    }
+    h.state().project.clone()
+}
+
+#[test]
+fn an_unfinished_project_opens_with_its_problems() {
+    let file = folder("unfinished").join("unfinished.hmiproj");
+    let project = unfinished();
+    project.save(&file).unwrap();
+    assert!(Project::load(&file).is_err(), "a panel takes only finished ones");
+    let mut h = window("unfinished-open");
+    h.state_mut().open_file(&file);
+    h.run_steps(5);
+    assert!(h.query_by_label("That did not work").is_none());
+    assert_eq!(h.state().project, project);
+    assert_eq!(h.state().path.as_deref(), Some(&*file));
+    assert!(!h.state().dirty());
+    assert!(h.state().problems.len() >= 12, "{:?}", h.state().problems);
+    shot(&mut h, "unfinished");
+    // It can be fixed, saved and opened again
+    let text = h.state().problems.iter().find(|p| p.to_string().contains("New_0")).unwrap().to_string();
+    press(&mut h, &text);
+    assert_eq!(h.state().selection, ["New_0"]);
+    h.key_press(Key::Delete);
+    h.run_steps(3);
+    assert!(h.state().dirty() && h.state_mut().save_to(&file));
+    h.state_mut().open_file(&file);
+    h.run_steps(3);
+    assert_eq!(h.state().project.screens[0].objects.len(), 8);
+
+    // Nor do worse files stop it
+    let mut p = project;
+    p.panel.width = 0;
+    p.panel.height = 0;
+    p.start_screen = "Gone".into();
+    p.save(&file).unwrap();
+    h.state_mut().open_file(&file);
+    h.run_steps(5);
+    p.screens.clear();
+    p.save(&file).unwrap();
+    h.state_mut().open_file(&file);
+    h.run_steps(5);
+    assert_eq!(h.state().page, Page::Settings);
+    std::fs::write(&file, "no project").unwrap();
+    h.state_mut().open_file(&file);
+    h.run_steps(3);
+    assert!(h.query_by_label("That did not work").is_some());
+}
+
+#[test]
+fn open_the_project_that_is_on_a_panel() {
+    let mut h = window("from-panel");
+    let data = folder("from-panel-data");
+    // Its runtime can't use this one, but Studio can fix it.
+    let project = unfinished();
+    project.save(&data.join("project.hmiproj")).unwrap();
+    let port = {
+        let app = h.state();
+        let _in = app.rt.enter();
+        let settings = Settings { data, pin: Some("2580".into()), passwords: Default::default(), downloads: true, preview: false, python: None };
+        let server = Server::start(settings, Project::new("Old one"), Values::Simulated).unwrap();
+        let l = app.rt.block_on(tokio::net::TcpListener::bind("0.0.0.0:0")).unwrap();
+        let port = l.local_addr().unwrap().port();
+        app.rt.spawn(server.serve(l, Default::default()));
+        port
+    };
+    // Not localhost, which would need no PIN
+    h.state_mut().settings.panel = format!("127.0.0.2:{port}");
+    h.state_mut().project.comment = "changed".into();
+    press(&mut h, "Panel");
+    shot(&mut h, "panel-menu");
+    press(&mut h, "Open project from panel…");
+    h.state_mut().device.pin = "1111".into();
+    press(&mut h, "Open project");
+    until(&mut h, "the refusal", |h| h.query_by_label("Wrong PIN.").is_some());
+    h.state_mut().device.pin = "2580".into();
+    press(&mut h, "Open project");
+    until(&mut h, "the question about the changes", |h| h.query_by_label("Discard them").is_some());
+    shot(&mut h, "from-panel");
+    press(&mut h, "Discard them");
+    assert_eq!(h.state().project, project);
+    assert!(h.state().path.is_none() && !h.state().device.open);
+
+    // This server takes no updates, and says so before anything is replaced.
+    press(&mut h, "Panel");
+    press(&mut h, "Update runtime…");
+    h.state_mut().device.file = Some("/bin/true".into());
+    h.run_steps(2);
+    press(&mut h, "Update runtime");
+    until(&mut h, "the question", |h| h.query_by_label("Update it").is_some());
+    shot(&mut h, "update");
+    press(&mut h, "Update it");
+    until(&mut h, "the answer", |h| h.query_by_label_contains("takes no updates").is_some());
+}
+
+#[test]
+#[ignore = "needs cargo build -p hmi-runtime"]
+fn update_a_real_runtime() {
+    let program = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/rhubarbhmi-runtime"));
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut c = std::process::Command::new(&program);
+    let mut child = c.args(["--bind", "127.0.0.1", "--port", &port.to_string(), "--data"]).arg(folder("update-data")).spawn().unwrap();
+    let mut h = window("update");
+    let base = format!("http://127.0.0.1:{port}");
+    until(&mut h, "the runtime", |_| device::read_info(&base).is_ok());
+    h.state_mut().settings.panel = format!("127.0.0.1:{port}");
+    press(&mut h, "Panel");
+    press(&mut h, "Update runtime…");
+    h.state_mut().device.file = Some(program);
+    h.run_steps(2);
+    press(&mut h, "Update runtime");
+    until(&mut h, "the question", |h| h.query_by_label("Update it").is_some());
+    press(&mut h, "Update it");
+    until(&mut h, "the new version", |h| h.query_by_label_contains("Updated. The panel runs version").is_some());
+    shot(&mut h, "updated");
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 /// The macOS workflow does the same with a real keyboard, and the runtime as the panel.

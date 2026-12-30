@@ -2,6 +2,8 @@
 set -e
 if [ "$1" = configure ]; then
     systemd-sysusers rhubarbhmi.conf
+    # This program counts again, not an older one that Studio sent
+    rm -rf /var/lib/rhubarbhmi/runtime
     # Once: whoever switched it off keeps it off after an update
     if [ -z "$2" ]; then
         systemctl enable --quiet rhubarbhmi.service

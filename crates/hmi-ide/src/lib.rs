@@ -2,7 +2,7 @@
 
 pub mod app;
 mod canvas;
-mod device;
+pub mod device;
 mod draw;
 mod history;
 pub mod import;

@@ -1,0 +1,9 @@
+[Unit]
+Description=RhubarbHMI: show the desktop or the HMI
+Documentation=https://github.com/gbilodeau007/RhubarbHMI
+# However often somebody presses the button
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/rhubarbhmi-kiosk/switch
