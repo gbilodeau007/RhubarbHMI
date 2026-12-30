@@ -5,7 +5,7 @@
 //! one go stays together, or it would trail behind on a computer that draws slowly.
 //! It works on the raw input, before egui moves the focus with Tab.
 
-use egui::{Context, Event, Key, Plugin, RawInput, Ui};
+use egui::{Context, Event, Key, Modifiers, Plugin, RawInput, Ui, ViewportCommand};
 
 /// More than this can't be typing; then nothing waits any longer.
 const MOST: usize = 200;
@@ -14,6 +14,69 @@ const MOST: usize = 200;
 pub struct OneKeyAtATime {
     later: Vec<Event>,
     down: Vec<Key>,
+    missed: Missed,
+}
+
+/// Ctrl and Shift that are held down without the window system saying so.
+#[derive(Default)]
+struct Missed {
+    ctrl: bool,
+    shift: bool,
+}
+
+impl Missed {
+    fn add_to(&self, m: Modifiers) -> Modifiers {
+        Modifiers { ctrl: m.ctrl || self.ctrl, command: m.command || self.ctrl, shift: m.shift || self.shift, ..m }
+    }
+
+    /// Windows tells the keys and "Ctrl is down" separately, and just after a window came to the
+    /// front the second can be missing: Ctrl+A then arrives as Ctrl, and a plain "a" with its
+    /// text. The key itself is there, so what is missing can be added. True: paste was pressed.
+    fn repair(&mut self, events: &mut Vec<Event>) -> bool {
+        let mut paste = false;
+        for mut e in std::mem::take(events) {
+            match &mut e {
+                // From here on the window system knows
+                Event::ModifiersChanged(_) | Event::WindowFocused(_) => *self = Self::default(),
+                Event::Key { key, pressed, modifiers, .. } => {
+                    // That Ctrl was half of AltGr, which writes characters
+                    if self.ctrl && *pressed && matches!(key, Key::AltLeft | Key::AltRight) {
+                        self.ctrl = false;
+                        events.push(Event::ModifiersChanged(self.add_to(*modifiers)));
+                    }
+                    let held = match key {
+                        Key::ControlLeft | Key::ControlRight => Some((&mut self.ctrl, modifiers.ctrl)),
+                        Key::ShiftLeft | Key::ShiftRight => Some((&mut self.shift, modifiers.shift)),
+                        _ => None,
+                    };
+                    if let Some((missed, known)) = held {
+                        let now = *pressed && !known && !modifiers.alt;
+                        if *missed != now {
+                            *missed = now;
+                            events.push(Event::ModifiersChanged(self.add_to(*modifiers)));
+                        }
+                    }
+                    *modifiers = self.add_to(*modifiers);
+                    // The window system's part of egui makes these of the keys
+                    if self.ctrl && *pressed && modifiers.command_only() {
+                        match key {
+                            Key::C => e = Event::Copy,
+                            Key::X => e = Event::Cut,
+                            Key::V => {
+                                paste = true;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Event::Text(_) if self.ctrl => continue,
+                _ => {}
+            }
+            events.push(e);
+        }
+        paste
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -97,7 +160,10 @@ impl Plugin for OneKeyAtATime {
         "one key at a time"
     }
 
-    fn input_hook(&mut self, _ctx: &Context, input: &mut RawInput) {
+    fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        if cfg!(windows) && self.missed.repair(&mut input.events) {
+            ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+        }
         mark_repeats(&mut input.events, &mut self.down);
         let mut events = std::mem::take(&mut self.later);
         events.append(&mut input.events);
@@ -118,7 +184,6 @@ impl Plugin for OneKeyAtATime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::Modifiers;
 
     fn key(key: Key, pressed: bool, repeat: bool) -> Event {
         Event::Key { key, physical_key: None, pressed, repeat, modifiers: Modifiers::NONE }
@@ -165,5 +230,60 @@ mod tests {
         mark_repeats(&mut more, &mut down);
         let (now, later) = split(more);
         assert_eq!((now.len(), later.len()), (3, 1));
+    }
+
+    #[test]
+    fn ctrl_that_windows_did_not_tell_is_added() {
+        let ctrl = |p| key(Key::ControlLeft, p, false);
+        let with = |k, p| Event::Key { key: k, physical_key: None, pressed: p, repeat: false, modifiers: Modifiers::CTRL | Modifiers::COMMAND };
+        let held = Modifiers::CTRL | Modifiers::COMMAND;
+        // As a GitHub Windows PC sent Ctrl+A
+        let mut missed = Missed::default();
+        let mut events = vec![ctrl(true), key(Key::A, true, false), Event::Text("a".into()), key(Key::A, false, false)];
+        assert!(!missed.repair(&mut events));
+        assert_eq!(events, [Event::ModifiersChanged(held), with(Key::ControlLeft, true), with(Key::A, true), with(Key::A, false)]);
+        // Let go in a later pass; then a plain key is plain
+        let mut events = vec![ctrl(false), key(Key::A, true, false), Event::Text("a".into())];
+        let after = [&[Event::ModifiersChanged(Modifiers::NONE)], &events[..]].concat();
+        missed.repair(&mut events);
+        assert_eq!(events, after);
+        // Copy, and paste, which needs the clipboard
+        let mut events = vec![ctrl(true), key(Key::C, true, false), Event::Text("c".into()), key(Key::V, true, false), Event::Text("v".into())];
+        assert!(missed.repair(&mut events));
+        assert_eq!(events[2..], [Event::Copy]);
+        // The window is left with Ctrl down
+        let mut events = vec![Event::WindowFocused(false), Event::Text("a".into())];
+        missed.repair(&mut events);
+        assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn alt_gr_still_writes() {
+        // Windows sends it as Ctrl and Alt; mostly the window system hides that Ctrl
+        let mut events =
+            vec![key(Key::ControlLeft, true, false), key(Key::AltRight, true, false), key(Key::Q, true, false), Event::Text("@".into())];
+        let typed = events[2..].to_vec();
+        Missed::default().repair(&mut events);
+        assert_eq!(events[events.len() - 2..], typed);
+    }
+
+    #[test]
+    fn what_windows_told_stays_as_it_is() {
+        let held = Modifiers::CTRL | Modifiers::COMMAND;
+        let k = |key, pressed, modifiers| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        let ctrl_a = vec![
+            Event::ModifiersChanged(held),
+            k(Key::ControlLeft, true, held),
+            k(Key::A, true, held),
+            k(Key::A, false, held),
+            Event::ModifiersChanged(Modifiers::NONE),
+            k(Key::ControlLeft, false, Modifiers::NONE),
+        ];
+        let alt_gr = vec![k(Key::ControlLeft, true, Modifiers::ALT), k(Key::Q, true, Modifiers::NONE), Event::Text("@".into())];
+        for events in [ctrl_a, alt_gr] {
+            let mut repaired = events.clone();
+            Missed::default().repair(&mut repaired);
+            assert_eq!(repaired, events);
+        }
     }
 }
