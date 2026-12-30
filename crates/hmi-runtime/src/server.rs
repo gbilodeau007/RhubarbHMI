@@ -98,8 +98,8 @@ impl Server {
         let access = Arc::new(Access::new(settings.pin.clone()));
         let (app, links) = run(&settings, &settings.passwords, &access, project, values, Vec::new())?;
         let passwords = RwLock::new(settings.passwords.clone());
-        // Whoever may send a program can run anything here, as with scripts.
-        let updates = cfg!(unix) && settings.downloads && !settings.preview && settings.python.is_some();
+        // The files are Linux programs. Whoever may send one can run anything here, as with scripts.
+        let updates = cfg!(target_os = "linux") && settings.downloads && !settings.preview && settings.python.is_some();
         let updates = updates.then(|| Updates::new(&settings.data));
         let started = app.run_id.clone();
         Ok(Arc::new(Server {

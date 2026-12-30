@@ -185,7 +185,7 @@ fn replace_self(_: Command) -> std::io::Error {
     std::io::ErrorKind::Unsupported.into()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

@@ -1,5 +1,5 @@
 //! The real program as a service: updates, the stored project, and the operator window.
-#![cfg(unix)]
+#![cfg(target_os = "linux")]
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
