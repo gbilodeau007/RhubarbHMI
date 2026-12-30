@@ -8,7 +8,8 @@ mode. Other computers open the same page over the network. Values come from the 
 
 **Status:** the editor (RhubarbHMI Studio), the runtime and the kiosk for the Pi are complete. They were
 tested with the PI_OPCUA simulator, and the kiosk in a Debian 13 virtual machine with a 720x1280 touch screen. On
-real hardware, only a basic live test has been done so far; it worked.
+real hardware, version 0.1.5 worked in a live test with a Raspberry Pi 5, a PLC and a drive, including the change to the
+desktop and back. It was not a long or complete test.
 
 ## Try it
 
