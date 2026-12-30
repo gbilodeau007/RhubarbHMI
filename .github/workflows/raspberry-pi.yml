@@ -23,7 +23,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: raspberry-pi-installer
-          path: target/installer/*.run
+          path: |
+            target/installer/*.run
+            target/installer/*.bin
           if-no-files-found: error
 
   try:
